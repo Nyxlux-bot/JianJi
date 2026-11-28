@@ -152,7 +152,7 @@ export interface BaziSubject {
     yinYangLabel: '阴' | '阳';
 }
 
-export type BaziAnalysisRuleVersion = 'bazi_school_analysis_v1';
+export type BaziAnalysisRuleVersion = 'bazi_school_analysis_v14';
 
 export interface BaziAnalysisSchoolSummary {
     strength: string;

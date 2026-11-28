@@ -25,7 +25,6 @@ import type { QimenPalace, QimenResult } from '../features/qimen/types';
 import { QIMEN_YEAR_RANGE, QIMEN_FORMS, QIMEN_JU_METHODS, QIMEN_PERIODS, QIMEN_SPIRIT_STYLES } from '../features/qimen/types';
 import { getPeriodBoard, JU_METHOD_LABELS } from '../features/qimen/period-board';
 import { QIMEN_GATES, QIMEN_PALACES, QIMEN_SPIRITS, QIMEN_STEMS } from '../features/qimen/data';
-import { isBaziAnalysisProfile } from '../core/bazi-analysis-profile';
 import { normalizeVerificationMarks } from '../core/ai-verification-marks';
 
 export type DivinationEngine = 'liuyao' | 'bazi' | 'ziwei' | 'baziCompatibility' | 'meihua' | 'qimen';
@@ -453,7 +452,8 @@ export function isBaziResult(value: unknown): value is BaziResult {
         && isFiniteNumber(candidate.currentDaYunIndex)
         && hasValidYuanMing
         && hasValidShenSha
-        && (candidate.analysisProfile === undefined || isBaziAnalysisProfile(candidate.analysisProfile))
+        // 分析摘要是派生数据，旧版本由 normalizeStoredBaziResult 重算；这里卡版本会让旧合婚记录打不开
+        && (candidate.analysisProfile === undefined || isObject(candidate.analysisProfile))
         && hasValidSchoolOptions;
 }
 
