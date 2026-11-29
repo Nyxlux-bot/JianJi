@@ -169,6 +169,30 @@ async function main() {
     }
     expectAll('合盘宫星', ['夫妻宫', '子女宫', '夫星', '妻星'], 'bazi-palace');
 
+    // 命局参考的可点文字必须解析到本类目下的同名词条，尤其是带前缀的格名。
+    const outerRules = fs.readFileSync(path.join(root, 'src/core/bazi-outer-patterns.ts'), 'utf8');
+    const literalPatterns = [...outerRules.matchAll(/name:\s*'([^']+格)'/g)].map((m) => m[1]);
+    const ordinary = ['正官', '七杀', '正财', '偏财', '正印', '偏印', '食神', '伤官'];
+    const follows = ['弃命从财格', '弃命从杀格', '从儿格', '从势格', '从旺格', '从强格'];
+    const mingJuPatterns = [
+        ...literalPatterns, ...ordinary.flatMap((term) => [term + '格', '杂气' + term + '格']),
+        ...follows.flatMap((name) => [name, '假' + name]), ...[...'木火土金水'].flatMap((el) => ['化' + el + '格', '假化' + el + '格']),
+        '曲直格', '炎上格', '稼穑格', '从革格', '润下格', '五行俱足格', '建禄格', '阳刃格', '月劫格',
+        '成格', '败格', '成中有败', '败中有救', '未成格', '依外格论', '会局兼格', '相神',
+    ];
+    for (const [category, names] of [
+        ['bazi-pattern', mingJuPatterns],
+        ['bazi-strength', ['从强', '假从强', '身旺', '偏旺', '平和', '偏弱', '身弱', '假从弱', '从弱']],
+        ['bazi-yongshen', ['调候']],
+    ]) {
+        for (const name of names) {
+            const entry = resolveBaziTerm(name, category);
+            if (entry?.category !== category || entry.title !== name || !entry.citations.length || !entry.bookLinks.length) {
+                fail(`命局术语「${name}」缺少对应释义或原典`);
+            }
+        }
+    }
+
     /* ---------- 4：不合法的干支 ---------- */
     const parity = (ch, list) => list.indexOf(ch) % 2;
     for (const entry of ALL_GLOSSARY_ENTRIES) {

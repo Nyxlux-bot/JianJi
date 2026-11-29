@@ -12,6 +12,7 @@ import { BAZI_PALACE_GLOSSARY, BAZI_RIZHU_GLOSSARY } from './bazi-pillar';
 import { BAZI_RELATION_GLOSSARY, BAZI_RELATION_TERMS, RELATION_KIND_TERM } from './bazi-relation';
 import { BAZI_SHENSHA_GLOSSARY } from './bazi-shensha';
 import { BAZI_SHISHEN_GLOSSARY } from './bazi-shishen';
+import { BAZI_PATTERN_GLOSSARY, BAZI_STRENGTH_GLOSSARY, BAZI_YONGSHEN_GLOSSARY } from './bazi-mingju';
 import { MEIHUA_TIYONG_GLOSSARY, TRIGRAM_IMAGE_GLOSSARY } from './meihua-tiyong';
 import { MEIHUA_GUA_GLOSSARY } from './meihua-gua';
 import { WUXING_SEASON_GLOSSARY } from './wuxing-season';
@@ -31,6 +32,9 @@ export {
     BAZI_RIZHU_GLOSSARY,
     BAZI_PALACE_GLOSSARY,
     BAZI_RELATION_GLOSSARY,
+    BAZI_PATTERN_GLOSSARY,
+    BAZI_STRENGTH_GLOSSARY,
+    BAZI_YONGSHEN_GLOSSARY,
     BAZI_RELATION_TERMS,
     RELATION_KIND_TERM,
     MEIHUA_TIYONG_GLOSSARY,
@@ -53,6 +57,9 @@ export const ALL_GLOSSARY_ENTRIES: GlossaryEntry[] = [
     ...BAZI_RIZHU_GLOSSARY,
     ...BAZI_PALACE_GLOSSARY,
     ...BAZI_RELATION_GLOSSARY,
+    ...BAZI_PATTERN_GLOSSARY,
+    ...BAZI_STRENGTH_GLOSSARY,
+    ...BAZI_YONGSHEN_GLOSSARY,
     ...MEIHUA_TIYONG_GLOSSARY,
     ...MEIHUA_GUA_GLOSSARY,
     ...TRIGRAM_IMAGE_GLOSSARY,
@@ -115,7 +122,7 @@ export function findGlossaryEntry(
     return ENTRY_BY_TERM.get(key) ?? null;
 }
 
-export type BaziTermCategory = 'bazi-shishen' | 'bazi-changsheng' | 'bazi-nayin' | 'bazi-shensha' | 'bazi-rizhu' | 'bazi-palace' | 'bazi-relation';
+export type BaziTermCategory = Extract<GlossaryCategory, `bazi-${string}`>;
 
 const BAZI_NON_TERM_LABELS = new Set(['—', '-', '']);
 const HEAVEN_STEM_PREFIX_RE = /^[甲乙丙丁戊己庚辛壬癸](.+)$/;
@@ -137,6 +144,9 @@ export function resolveBaziTerm(raw: string, category?: BaziTermCategory): Gloss
     const cleaned = normalizeTerm(raw);
     if (BAZI_NON_TERM_LABELS.has(cleaned)) {
         return null;
+    }
+    if (category === 'bazi-strength' || category === 'bazi-pattern' || category === 'bazi-yongshen') {
+        return ENTRY_BY_CATEGORY_TERM.get(`${category}:${cleaned}`) ?? null;
     }
 
     const direct = findGlossaryEntry(cleaned, category);

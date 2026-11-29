@@ -152,13 +152,24 @@ export interface BaziSubject {
     yinYangLabel: '阴' | '阳';
 }
 
-export type BaziAnalysisRuleVersion = 'bazi_school_analysis_v14';
+export type BaziAnalysisRuleVersion = 'bazi_school_analysis_v15';
 
 export interface BaziAnalysisSchoolSummary {
     strength: string;
     structure: string;
 }
 
+// 书房派定局详情：格局成败、外格、旺衰依据、用神喜忌、调候，AI 与导出共用这一份
+export interface BaziShufangDetail {
+    mainPattern: { name: string; state: string; reason: string; xiangShen: string[] };
+    combinedPattern: string;
+    outerPatterns: { name: string; source: string }[];
+    strengthGrade: string;
+    samePartyPercent: number;
+    strengthBasis: string[];
+    usefulGods: { method: string; useful: string; favorable: string[]; unfavorable: string[]; reason: string };
+    tiaoHou: { stems: string[]; source: string; urgent: boolean } | null;
+}
 export interface BaziAnalysisProfile {
     version: BaziAnalysisRuleVersion;
     dayMasterStem: string;
@@ -167,6 +178,7 @@ export interface BaziAnalysisProfile {
     dayMasterProperty: string;
     yinYangReference: string;
     shufang: BaziAnalysisSchoolSummary;
+    shufangDetail: BaziShufangDetail;
     mangpai: BaziAnalysisSchoolSummary;
     summary: {
         dayMasterProperty: string;

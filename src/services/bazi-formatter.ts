@@ -87,6 +87,38 @@ function resolveFocusLines(result: BaziResult, context?: BaziFormatterContext): 
     return lines;
 }
 
+// 与 AI 证据包的"系统定局"同一份数据，导出与 AI 口径一致
+function formatDeterminationLines(result: BaziResult): string[] {
+    const profile = result.analysisProfile;
+    if (!profile) {
+        return [];
+    }
+    const detail = profile.shufangDetail;
+    const pattern = detail.mainPattern;
+    const xiang = pattern.xiangShen.length > 0 ? `；相神：${pattern.xiangShen.join('、')}` : '';
+    const useful = detail.usefulGods;
+    const lines = [
+        '【命局判定（书房派）】',
+        `- 格局：${profile.shufang.structure}`,
+        `- 主格成败：${pattern.name}${pattern.state}（${pattern.reason}${xiang}）`,
+    ];
+    if (detail.combinedPattern) {
+        lines.push(`- 会局兼格：${detail.combinedPattern}（月令入三合、三会全局而化）`);
+    }
+    if (detail.outerPatterns.length > 0) {
+        lines.push(`- 外格（古法参考）：${detail.outerPatterns.map((item) => `${item.name}·${item.source}`).join('；')}`);
+    }
+    lines.push(`- 旺衰：${profile.shufang.strength}`);
+    lines.push(`- 旺衰依据：${detail.strengthBasis.join('；')}`);
+    lines.push(`- 用神（${useful.method}）：${useful.useful} | 喜：${useful.favorable.join('、') || '—'} | 忌：${useful.unfavorable.join('、') || '—'}`);
+    lines.push(`- 取用理由：${useful.reason}`);
+    if (detail.tiaoHou) {
+        lines.push(`- 调候：${detail.tiaoHou.stems.join('、')}${detail.tiaoHou.urgent ? '（冬夏之月，调候为急）' : '（与用神互参）'}——《穷通宝鉴》：${detail.tiaoHou.source}`);
+    }
+    lines.push(`- 盲派参考：旺衰 ${profile.mangpai.strength}；格局 ${profile.mangpai.structure}`);
+    return lines;
+}
+
 function formatWuXingEnergyLines(context?: BaziFormatterContext): string[] {
     const energy = context?.wuXingEnergy;
     if (!energy) {
@@ -160,6 +192,7 @@ export function formatBaziToText(result: BaziResult, _relations: string[], conte
     lines.push('【月令五行带】');
     lines.push(`- 月令：${result.baseInfo.renYuanDutyDetail.monthBranch || '未记录'}`);
     lines.push(`- 旺相休囚死：${wuXingBand.map((item) => `${item.element}${item.status}`).join('、')}`);
+    formatDeterminationLines(result).forEach((line) => lines.push(line));
     formatWuXingEnergyLines(context).forEach((line) => lines.push(line));
     lines.push('【系统测算的客观关系事实】');
     objectiveRelationLines.forEach((line) => {

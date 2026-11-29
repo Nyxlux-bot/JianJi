@@ -11,7 +11,7 @@ import { buildWuXingBandFromMonthBranch } from './renyuan-duty';
 import { TIANGAN_WUXING, DIZHI_WUXING } from './liuyao-data';
 import type { BaziLiuNianItem, BaziResult, BaziShenShaLayerBucket } from './bazi-types';
 
-export const BAZI_AI_EVIDENCE_VERSION = 'bazi_ai_evidence_v1' as const;
+export const BAZI_AI_EVIDENCE_VERSION = 'bazi_ai_evidence_v2' as const;
 const PILLARS = ['year', 'month', 'day', 'hour'] as const;
 const PILLAR_NAMES = ['年柱', '月柱', '日柱', '时柱'] as const;
 const STEMS = '甲乙丙丁戊己庚辛壬癸';
@@ -112,7 +112,14 @@ function addNatalFacts(result: BaziResult, add: AddFact): GanZhiRelationNode[] {
             pillar: PILLAR_NAMES[PILLARS.indexOf(item.position)], ganZhi: item.ganZhi, stars: item.stars,
         })),
     });
-    add('reference.analysis', '系统启发式摘要，非已确认结论', result.analysisProfile ?? null, 'reference');
+    const profile = result.analysisProfile;
+    // 书房派定局是基础定局的判定基准（按专业命理师口径校准）；盲派一栏仍只作参考
+    add('natal.determination', '系统定局（书房派：格局与成败相神、外格、旺衰及依据、用神喜忌、调候）', profile ? {
+        structure: profile.shufang.structure,
+        strength: profile.shufang.strength,
+        ...profile.shufangDetail,
+    } : null);
+    add('reference.mangpai', '盲派参考（做功取象，不作旺衰格局结论）', profile?.mangpai ?? null, 'reference');
     return nodes;
 }
 

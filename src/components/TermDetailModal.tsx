@@ -12,7 +12,7 @@ import DialogModal from './DialogModal';
 import PressableScale from './PressableScale';
 import { ChevronRightIcon, CloseIcon } from './Icons';
 import { getClassicBookMeta } from '../data/classics';
-import { SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone } from '../core/glossary';
+import { BAZI_STRENGTH_GLOSSARY, SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone } from '../core/glossary';
 import { toRgba } from '../theme/bazi-theme';
 import { buildResultPalette, type ResultPalette } from '../theme/result-palette';
 import { useTheme } from '../theme/ThemeContext';
@@ -219,6 +219,7 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                         ) : null}
 
                         {isStage ? <StageStrip current={entry.title} palette={palette} styles={styles} /> : null}
+                        {entry.category === 'bazi-strength' ? <StrengthStrip current={entry.title} palette={palette} styles={styles} /> : null}
                         {entry.category === 'wuxing-season' ? <SeasonStrip current={entry.title} palette={palette} styles={styles} /> : null}
 
                         {entry.blocks.map((block) => (
@@ -349,6 +350,21 @@ const StageStrip: React.FC<{ current: string; palette: ResultPalette; styles: St
         </View>
     );
 };
+
+const StrengthStrip: React.FC<{ current: string; palette: ResultPalette; styles: Styles }> = ({ current, palette, styles }) => (
+    <View style={styles.stageWrap}>
+        <SectionHeading text="九档" styles={styles} />
+        {[BAZI_STRENGTH_GLOSSARY.slice(0, 5), BAZI_STRENGTH_GLOSSARY.slice(5)].map((row) => (
+            <View key={row[0].id} style={styles.stageRow}>
+                {row.map(({ title }) => (
+                    <View key={title} style={[styles.stageChip, { backgroundColor: palette.chipBg }, title === current && { borderColor: palette.gold }]}>
+                        <Text style={[styles.stageText, { color: title === current ? palette.gold : palette.muted }, title === current && styles.stageTextOn]}>{title}</Text>
+                    </View>
+                ))}
+            </View>
+        ))}
+    </View>
+);
 
 /** 旺相休囚死：得令两等着金色，失令两等着红，当前一位加金边 */
 const SeasonStrip: React.FC<{ current: string; palette: ResultPalette; styles: Styles }> = ({ current, palette, styles }) => (

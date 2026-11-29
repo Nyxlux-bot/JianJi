@@ -7,6 +7,7 @@ const FACT_NAMES: Readonly<Record<string, string>> = {
     'fortune.shenshaSources': '岁运神煞来源', 'fortune.preluck': '交运前小运',
     'fortune.unassigned': '所属大运未记录的流年', 'context.focus': '当前查看的岁运',
     'reference.analysis': '原局分析参考', 'reference.energy': '所选岁运五行',
+    'natal.determination': '系统定局', 'reference.mangpai': '盲派参考',
 };
 const PILLAR_NAMES: Readonly<Record<string, string>> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
 const RELATION_NAMES: Readonly<Record<string, string>> = {

@@ -32,7 +32,7 @@ import ConfirmModal from '../../../src/components/ConfirmModal';
 import { CustomAlert } from '../../../src/components/CustomAlertProvider';
 import OverflowMenu, { OverflowMenuItem } from '../../../src/components/OverflowMenu';
 import StatusBarDecor from '../../../src/components/StatusBarDecor';
-import { TermDetailProvider, TermPress } from '../../../src/components/TermDetailModal';
+import { TermDetailProvider, TermInline, TermPress } from '../../../src/components/TermDetailModal';
 import WuXingIcon from '../../../src/components/WuXingIcon';
 import ZodiacPaperCut from '../../../src/components/ZodiacPaperCut';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -72,6 +72,7 @@ import {
 } from '../../../src/features/bazi/pending-result-cache';
 import { useGanZhiRelationSettings } from '../../../src/features/bazi/ganzhi-relation-settings';
 import FortuneDock, { type FortuneDockLevel } from '../../../src/features/bazi/FortuneDock';
+import MingJuDetails, { type MingJuTab } from '../../../src/features/bazi/MingJuDetails';
 import {
     getGanZhiElement,
     resolveWuXingElement,
@@ -708,7 +709,7 @@ function BaziResultPage() {
                             <>
                                 <SiZhuCard rows={overviewOriginRows} palette={palette} styles={styles} />
                                 {result.analysisProfile ? (
-                                    <MingJuCard profile={result.analysisProfile} palette={palette} styles={styles} />
+                                    <MingJuCard profile={result.analysisProfile} monthBranch={result.fourPillars[1].charAt(1)} palette={palette} styles={styles} />
                                 ) : null}
                                 <WuXingCard
                                     energy={energyState.snapshot}
@@ -1245,23 +1246,32 @@ const SiZhuCard: React.FC<{ rows: BaziPillarMatrixRow[]; palette: Palette; style
     );
 };
 
-const SchoolLines: React.FC<{ shu: string; mang: string; styles: Styles }> = ({ shu, mang, styles }) => (
+const SchoolLines: React.FC<{ shu: React.ReactNode; mang: string; styles: Styles }> = ({ shu, mang, styles }) => (
     <View style={styles.schoolLines}>
-        {[{ tag: '书', value: shu }, { tag: '盲', value: mang }].map((line) => (
+        {[{ tag: '书', value: shu }, { tag: '盲', value: spacedDots(mang) }].map((line) => (
             <View key={line.tag} style={styles.schoolLine}>
                 <View style={styles.schoolTag}>
                     <Text style={styles.schoolTagText}>{line.tag}</Text>
                 </View>
-                <Text style={styles.schoolLineText}>{line.value ? spacedDots(line.value) : '—'}</Text>
+                <Text style={styles.schoolLineText}>{line.value || '—'}</Text>
             </View>
         ))}
     </View>
 );
 
-const MingJuCard: React.FC<{ profile: BaziAnalysisProfile; palette: Palette; styles: Styles }> = ({ profile, palette, styles }) => {
+const MING_JU_TABS: Array<{ key: MingJuTab; label: string }> = [
+    { key: '旺衰', label: '旺衰' }, { key: '格局', label: '格局' }, { key: '用神', label: '用神' }, { key: '调候', label: '调候' },
+];
+
+const MingJuCard: React.FC<{ profile: BaziAnalysisProfile; monthBranch: string; palette: Palette; styles: Styles }> = ({ profile, monthBranch, palette, styles }) => {
+    const [tab, setTab] = useState<MingJuTab>('旺衰');
+    const detail = profile.shufangDetail;
     const dayMasterColor = elementColor(profile.dayMasterElement || profile.dayMasterProperty, palette);
+    const strength = spacedDots(profile.shufang.strength);
+    const grade = detail.strengthGrade;
     return (
-        <Card title="命局参考" accessibilityLabel="书房派与盲派命盘参考" styles={styles}>
+        <Card title="命局参考" accessibilityLabel="书房派与盲派命盘参考" styles={styles}
+            right={<Segmented items={MING_JU_TABS} value={tab} onChange={setTab} styles={styles} />}>
             <View style={styles.pairGrid}>
                 <View style={styles.pairRow}>
                     <View style={styles.pairItem}>
@@ -1279,14 +1289,25 @@ const MingJuCard: React.FC<{ profile: BaziAnalysisProfile; palette: Palette; sty
                 <View style={styles.pairRow}>
                     <View style={styles.pairItem}>
                         <Text style={styles.fieldLabel}>旺衰</Text>
-                        <SchoolLines shu={profile.shufang?.strength ?? ''} mang={profile.mangpai?.strength ?? ''} styles={styles} />
+                        <SchoolLines mang={profile.mangpai.strength} styles={styles} shu={grade && strength.startsWith(grade) ? (
+                            <><TermInline entry={resolveBaziTerm(grade, 'bazi-strength')} context={`本盘 · 同党 ${detail.samePartyPercent}%`}>{grade}</TermInline>{strength.slice(grade.length)}</>
+                        ) : strength} />
                     </View>
                     <View style={styles.pairItem}>
                         <Text style={styles.fieldLabel}>格局</Text>
-                        <SchoolLines shu={profile.shufang?.structure ?? ''} mang={profile.mangpai?.structure ?? ''} styles={styles} />
+                        <SchoolLines mang={profile.mangpai.structure} styles={styles} shu={profile.shufang.structure.split('、').map((name, i) => (
+                            <React.Fragment key={`${i}-${name}`}>
+                                {i > 0 ? '、' : ''}
+                                <TermInline entry={resolveBaziTerm(name, 'bazi-pattern')}
+                                    context={name === detail.mainPattern.name ? '本盘 · 月令主格' : name === detail.combinedPattern ? '本盘 · 会局兼格' : '本盘 · 外格'}>
+                                    {name || '—'}
+                                </TermInline>
+                            </React.Fragment>
+                        ))} />
                     </View>
                 </View>
             </View>
+            <MingJuDetails tab={tab} detail={detail} monthBranch={monthBranch} palette={palette} />
         </Card>
     );
 };
@@ -1313,6 +1334,7 @@ const Segmented = <T extends string>({ items, value, onChange, styles }: {
                     style={[styles.segmentedBtn, on && styles.segmentedBtnOn]}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}
+                    aria-selected={on}
                     hitSlop={{ top: 8, bottom: 8 }}
                 >
                     <Text style={[styles.segmentedText, on && styles.segmentedTextOn]}>{item.label}</Text>

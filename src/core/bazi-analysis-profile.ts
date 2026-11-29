@@ -3,6 +3,7 @@ import {
     BaziBaseInfo,
     BaziCangGanGroup,
     BaziFourPillars,
+    BaziShufangDetail,
     BaziSubject,
 } from './bazi-types';
 import { evaluateBaziRelationInteractions, BaziRelationState, BaziRelationType } from './bazi-relations';
@@ -10,10 +11,14 @@ import { SixtyCycle } from 'tyme4ts';
 import { ZHI_BAN_HE, ZHI_CHONG, ZHI_SAN_HE, ZHI_SAN_HUI } from './bazi-relation-rules';
 import { buildWuXingBandFromMonthBranch } from './renyuan-duty';
 import { DIZHI_WUXING, TIANGAN_WUXING, WuXing } from './liuyao-data';
+import { CONTROLS, GENERATES, getGeneratingParent, getStemPolarity, getTenGod, getTenGodGroup, LU_BRANCH, TenGodGroup } from './bazi-ten-gods';
+import { BaziOuterPattern, detectOuterPatterns, resolveDecisiveOuterPattern } from './bazi-outer-patterns';
+import { evaluatePatternQuality } from './bazi-pattern-quality';
+import { resolveTiaoHou } from './bazi-tiaohou';
+import { resolveUsefulGods } from './bazi-yongshen';
 
-export const BAZI_ANALYSIS_PROFILE_VERSION: BaziAnalysisProfile['version'] = 'bazi_school_analysis_v14';
+export const BAZI_ANALYSIS_PROFILE_VERSION: BaziAnalysisProfile['version'] = 'bazi_school_analysis_v15';
 
-type StemPolarity = '阴' | '阳';
 type StrengthStatus = '旺' | '相' | '休' | '囚' | '死' | '—';
 export interface BaziAnalysisInput {
     fourPillars: BaziFourPillars;
@@ -22,14 +27,10 @@ export interface BaziAnalysisInput {
     subject: BaziSubject;
 };
 
-const YANG_STEMS = new Set(['甲', '丙', '戊', '庚', '壬']);
 const SUPPORTIVE_STATUSES = new Set<StrengthStatus>(['旺', '相']);
 const STRUCTURE_TEN_GODS = new Set(['比肩', '劫财', '食神', '伤官', '偏财', '正财', '七杀', '正官', '偏印', '正印']);
 const PEER_TEN_GODS = new Set(['比肩', '劫财']);
 const ZAQI_BRANCHES = new Set(['辰', '戌', '丑', '未']);
-const LU_BRANCH: Record<string, string> = {
-    甲: '寅', 乙: '卯', 丙: '巳', 丁: '午', 戊: '巳', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
-};
 const YANG_REN_BRANCH: Record<string, string> = { 甲: '卯', 丙: '午', 戊: '午', 庚: '酉', 壬: '子' };
 
 type StrengthGrade = '身旺' | '偏旺' | '平和' | '偏弱' | '身弱' | '从强' | '从弱' | '假从强' | '假从弱';
@@ -49,12 +50,13 @@ const SEASON_SUPPORT_BONUS = 1.2;
 // 身旺暂无标注盘，沿用 1950–2049 年抽样同党占比的 80 分位 69%
 // shortcut: 辛巳 辛卯 己巳 壬申（命理师判偏弱）算得 26.9% 落在身弱，疑缺地支杀印相生或火土同宫，待命理师说明理由后再补；
 // 另未计合而不化、六合化气、刑害
-const NORMAL_STRENGTH_GRADES: { grade: StrengthGrade; minRatio: number }[] = [
+export const NORMAL_STRENGTH_GRADES = [
     { grade: '身旺', minRatio: 0.69 },
     { grade: '偏旺', minRatio: 0.54 },
     { grade: '平和', minRatio: 0.41 },
     { grade: '偏弱', minRatio: 0.35 },
-];
+    { grade: '身弱', minRatio: 0 },
+] as const;
 const FOLLOW_STRONG_MIN_RATIO = 0.65; // 各支本气皆印比时，比例只挡掉多个虚透异党
 const FOLLOW_STRONG_DOMINANT_RATIO = 0.8; // 地支本气夹杂异党时，同党须过八成才论从强
 const ZHONG_SHEN_BRANCHES = new Set(['子', '午', '卯', '酉']);
@@ -85,59 +87,8 @@ const COMBINATION_RELATIONS = new Set<BaziRelationType>([
     'zhi_an_he',
 ]);
 
-const GENERATES: Record<WuXing, WuXing> = {
-    木: '火',
-    火: '土',
-    土: '金',
-    金: '水',
-    水: '木',
-};
-
-const CONTROLS: Record<WuXing, WuXing> = {
-    木: '土',
-    土: '水',
-    水: '火',
-    火: '金',
-    金: '木',
-};
-
-function getStemPolarity(stem: string): StemPolarity {
-    return YANG_STEMS.has(stem) ? '阳' : '阴';
-}
-
 function isSamePartyElement(dayElement: WuXing, element: WuXing | undefined): boolean {
     return element === dayElement || (element !== undefined && GENERATES[element] === dayElement);
-}
-
-function getGeneratingParent(element: WuXing): WuXing {
-    const parent = (Object.keys(GENERATES) as WuXing[]).find((candidate) => GENERATES[candidate] === element);
-    if (!parent) {
-        throw new Error(`无法解析${element}的生扶五行`);
-    }
-    return parent;
-}
-
-function getTenGod(dayStem: string, targetStem: string): string {
-    const dayElement = TIANGAN_WUXING[dayStem];
-    const targetElement = TIANGAN_WUXING[targetStem];
-    if (!dayElement || !targetElement) {
-        return '';
-    }
-
-    const samePolarity = getStemPolarity(dayStem) === getStemPolarity(targetStem);
-    if (dayElement === targetElement) {
-        return samePolarity ? '比肩' : '劫财';
-    }
-    if (GENERATES[dayElement] === targetElement) {
-        return samePolarity ? '食神' : '伤官';
-    }
-    if (CONTROLS[dayElement] === targetElement) {
-        return samePolarity ? '偏财' : '正财';
-    }
-    if (CONTROLS[targetElement] === dayElement) {
-        return samePolarity ? '七杀' : '正官';
-    }
-    return samePolarity ? '偏印' : '正印';
 }
 
 function getHiddenStems(input: BaziAnalysisInput): string[][] {
@@ -174,6 +125,7 @@ function getStrengthFacts(input: BaziAnalysisInput): {
 interface StrengthContext {
     dayElement: WuXing;
     seasonSupportsDayMaster: boolean;
+    branches: string[];
     monthBranch: string;
     dayMasterRootLevel: number;
     branchStems: string[][];
@@ -291,6 +243,7 @@ function buildStrengthContext(input: BaziAnalysisInput, dayElement: WuXing, seas
         ...facts,
         dayElement,
         seasonSupportsDayMaster: seasonSupportsDayMaster && !isChongBroken(facts, 1),
+        branches,
         monthBranch: branches[1],
         dayMasterRootLevel,
         visibleStems,
@@ -298,16 +251,20 @@ function buildStrengthContext(input: BaziAnalysisInput, dayElement: WuXing, seas
     };
 }
 
-// 同党（印、比劫）在全盘力量中的占比；日主自身计入同党
-function measureSamePartyRatio(context: StrengthContext): number {
+// 同党（印、比劫）在全盘力量中的占比；日主自身计入同党。同时按十神五类累计原始力量，供外格命名与用神取舍
+function measureStrength(context: StrengthContext): { ratio: number; groupForces: Record<TenGodGroup, number> } {
     // 日主无根：日干自身同样是虚浮之气；印再旺也难受生（"水泛木浮……宜坐寅，能纳水气，不致浮泛""母多子病"），印的生扶只收一半
     const dayMasterRootless = context.dayMasterRootLevel === 0;
     let samePartyScore = STRENGTH_STEM_WEIGHT * (dayMasterRootless ? ROOTLESS_STEM_FACTOR : 1);
     let totalScore = samePartyScore;
+    const groupForces: Record<TenGodGroup, number> = { 比劫: samePartyScore, 印: 0, 食伤: 0, 财: 0, 官杀: 0 };
     const addScore = (score: number, element: WuXing | undefined, sameParty = isSamePartyElement(context.dayElement, element)) => {
         const isPrint = element !== undefined && GENERATES[element] === context.dayElement;
         const receivedScore = dayMasterRootless && isPrint ? score * ROOTLESS_PRINT_RECEIVED_FACTOR : score;
         totalScore += receivedScore;
+        if (element) {
+            groupForces[getTenGodGroup(context.dayElement, element)] += receivedScore;
+        }
         if (sameParty) {
             samePartyScore += receivedScore;
         }
@@ -342,7 +299,7 @@ function measureSamePartyRatio(context: StrengthContext): number {
         totalScore += samePartyScore * (SEASON_SUPPORT_BONUS - 1);
         samePartyScore *= SEASON_SUPPORT_BONUS;
     }
-    return samePartyScore / totalScore;
+    return { ratio: samePartyScore / totalScore, groupForces };
 }
 
 function resolveStrengthGrade(context: StrengthContext, samePartyRatio: number): StrengthGrade {
@@ -387,16 +344,68 @@ function resolveStrengthGrade(context: StrengthContext, samePartyRatio: number):
     return grade?.grade ?? '身弱';
 }
 
-function formatShufangStrength(input: BaziAnalysisInput, facts: ReturnType<typeof getStrengthFacts>): string {
+const PILLAR_NAMES = ['年', '月', '日', '时'];
+const ROOT_NAMES: Record<number, string> = { 3: '本气根', 2: '中气根', 1: '余气根' };
+
+interface ShufangStrength {
+    text: string;
+    grade: StrengthGrade;
+    ratio: number;
+    groupForces: Record<TenGodGroup, number>;
+    basis: string[];
+    context: StrengthContext;
+}
+
+// 旺衰依据：把力量计算里实际起作用的令、地、生、助与冲合逐条列出
+function buildStrengthBasis(context: StrengthContext, dayStem: string, season: string, ratio: number, grade: StrengthGrade): string[] {
+    const basis = [`${season}（月令${context.monthBranch}）`];
+    const roots = context.branchStems.flatMap((stems, index) => {
+        if (isChongBroken(context, index) || isFullyCombined(context, index)) {
+            return [];
+        }
+        const level = stems.reduce((best, stem, hiddenIndex) => (TIANGAN_WUXING[stem] === context.dayElement ? Math.max(best, MAIN_QI_ROOT - Math.min(hiddenIndex, 2)) : best), 0);
+        return level > 0 ? [`${PILLAR_NAMES[index]}支${context.branches[index]}${ROOT_NAMES[level]}`] : [];
+    });
+    basis.push(roots.length > 0 ? `得地：${roots.join('、')}` : '日主无根：日干虚浮减半，印的生扶只收一半');
+    context.visibleStems.forEach((stem, index) => {
+        const element = TIANGAN_WUXING[stem];
+        const position = ['年', '月', '时'][index];
+        const rooted = getRootLevel(context, element) > 0 ? '有根' : '无根虚浮';
+        if (isSamePartyElement(context.dayElement, element)) {
+            basis.push(`${position}干${stem}${element}${getTenGod(dayStem, stem)}透出，${rooted}`);
+        } else if (context.visibleCountsAsSameParty[index]) {
+            basis.push(`${position}干${stem}${element}${getTenGod(dayStem, stem)}有根，经印生身（杀印相生）`);
+        }
+    });
+    context.combinations.forEach(({ element, share }, index) => {
+        basis.push(`${PILLAR_NAMES[index]}支${context.branches[index]}${share === 1 ? '入' : '半合'}${element}局`);
+    });
+    context.chongRemaining.forEach((remaining, index) => {
+        if (remaining < 1) {
+            basis.push(`${PILLAR_NAMES[index]}支${context.branches[index]}受冲，${remaining === 0 ? '紧贴拔根' : '隔位减半'}`);
+        }
+    });
+    basis.push(`同党占比${Math.round(ratio * 100)}%，判${grade}`);
+    return basis;
+}
+
+function analyzeShufangStrength(input: BaziAnalysisInput, facts: ReturnType<typeof getStrengthFacts>): ShufangStrength | null {
     const season = SUPPORTIVE_STATUSES.has(facts.status) ? '得令' : facts.status === '—' ? '月令不明' : '失令';
     const dayElement = TIANGAN_WUXING[getDayMasterStem(input)];
     if (!dayElement) {
-        return season;
+        return null;
     }
     const context = buildStrengthContext(input, dayElement, SUPPORTIVE_STATUSES.has(facts.status));
-    const samePartyRatio = measureSamePartyRatio(context);
-    const grade = resolveStrengthGrade(context, samePartyRatio);
-    return `${grade}（同党${Math.round(samePartyRatio * 100)}%·${season}）`;
+    const { ratio, groupForces } = measureStrength(context);
+    const grade = resolveStrengthGrade(context, ratio);
+    return {
+        text: `${grade}（同党${Math.round(ratio * 100)}%·${season}）`,
+        grade,
+        ratio,
+        groupForces,
+        basis: buildStrengthBasis(context, getDayMasterStem(input), season, ratio, grade),
+        context,
+    };
 }
 
 function resolveMonthCommander(input: BaziAnalysisInput): string {
@@ -519,6 +528,74 @@ function mergeSchoolReferences(left: string, right: string): string {
     return left === right ? left : `书：${left}\n盲：${right}`;
 }
 
+const TIAO_HOU_URGENT_MONTHS = new Set(['亥', '子', '丑', '巳', '午', '未']);
+
+function isMonthClashed(branches: string[]): boolean {
+    return branches.some((other, index) => index !== 1
+        && ZHI_CHONG.some((pair) => pair === `${branches[1]}${other}` || pair === `${other}${branches[1]}`));
+}
+
+function buildShufangDetail(input: BaziAnalysisInput, mainStructure: string, combinedStructure: string, strength: ShufangStrength): { detail: BaziShufangDetail; decisiveOuterName?: string } {
+    const { context } = strength;
+    const stems = input.fourPillars.map((pillar) => pillar.slice(0, 1));
+    const outer: BaziOuterPattern[] = [
+        ...detectOuterPatterns({ stems, branches: context.branches, dayMasterRootLevel: context.dayMasterRootLevel, strengthGrade: strength.grade, groupForces: strength.groupForces }),
+        ...(isFiveElementsComplete(input) ? [{ name: '五行俱足格', source: '《渊海子平·格局》外十八格' }] : []),
+    ];
+    const decisive = resolveDecisiveOuterPattern(outer, strength.grade);
+    // 从强、从旺不改月令取格（命理师口径：壬戌 辛亥 甲辰 乙亥 仍论偏印格），只影响用神
+    const outerDecidesPattern = Boolean(decisive) && !/从(旺|强)格$/.test(decisive!.name);
+    const verdict = evaluatePatternQuality({
+        mainPattern: mainStructure,
+        stems,
+        dayElement: context.dayElement,
+        monthBranch: context.monthBranch,
+        strengthGrade: strength.grade,
+        groupForces: strength.groupForces,
+        monthClashed: isMonthClashed(context.branches),
+        rootLevelOf: (element) => getRootLevel(context, element),
+        stemElement: (stem) => TIANGAN_WUXING[stem],
+    }, outerDecidesPattern);
+    const usefulGods = resolveUsefulGods({
+        dayElement: context.dayElement,
+        mainPattern: mainStructure,
+        strengthGrade: strength.grade,
+        groupForces: strength.groupForces,
+        decisiveOuter: decisive,
+        verdict,
+    });
+    const tiaoHou = resolveTiaoHou(getDayMasterStem(input), context.monthBranch);
+    return {
+        decisiveOuterName: outerDecidesPattern ? decisive!.name : undefined,
+        detail: {
+            mainPattern: { name: mainStructure, ...verdict },
+            combinedPattern: combinedStructure,
+            outerPatterns: outer,
+            strengthGrade: strength.grade,
+            samePartyPercent: Math.round(strength.ratio * 100),
+            strengthBasis: strength.basis,
+            usefulGods,
+            // 《子平真诠·论用神配气候得失》"论命惟以月令用神为主，然亦须配气候而互参之"
+            tiaoHou: tiaoHou ? { ...tiaoHou, urgent: TIAO_HOU_URGENT_MONTHS.has(context.monthBranch) } : null,
+        },
+    };
+}
+
+function buildEmptyShufangDetail(mainStructure: string): { detail: BaziShufangDetail; decisiveOuterName?: string } {
+    return {
+        detail: {
+            mainPattern: { name: mainStructure, state: '未成格', reason: '日主不明', xiangShen: [] },
+            combinedPattern: '',
+            outerPatterns: [],
+            strengthGrade: '',
+            samePartyPercent: 0,
+            strengthBasis: [],
+            usefulGods: { method: '扶抑', useful: '', favorable: [], unfavorable: [], reason: '日主不明' },
+            tiaoHou: null,
+        },
+    };
+}
+
 export function buildBaziAnalysisProfile(input: BaziAnalysisInput): BaziAnalysisProfile {
     const dayMasterStem = getDayMasterStem(input);
     const dayMasterElement = TIANGAN_WUXING[dayMasterStem] ?? '';
@@ -528,11 +605,16 @@ export function buildBaziAnalysisProfile(input: BaziAnalysisInput): BaziAnalysis
     const strengthFacts = getStrengthFacts(input);
     const relations = getRelationFacts(input);
     const mainStructure = formatShufangStructure(input);
+    const combinedStructure = formatCombinedMonthStructure(input);
+    const strength = analyzeShufangStrength(input, strengthFacts);
+    const { detail, decisiveOuterName } = strength ? buildShufangDetail(input, mainStructure, combinedStructure, strength) : buildEmptyShufangDetail(mainStructure);
+    // 显示用格局：主格、会局兼格、改变取用的外格（从弱、化气、专旺）、五行俱足；其余古法外格只在详情里列出
+    const shownOuter = detail.outerPatterns
+        .filter((pattern) => pattern.name === '五行俱足格' || pattern.name === decisiveOuterName)
+        .map((pattern) => pattern.name);
     const shufang = {
-        strength: formatShufangStrength(input, strengthFacts),
-        structure: [mainStructure, formatCombinedMonthStructure(input), isFiveElementsComplete(input) ? '五行俱足格' : '']
-            .filter(Boolean)
-            .join('、'),
+        strength: strength?.text ?? '月令不明',
+        structure: [mainStructure, combinedStructure, ...shownOuter].filter(Boolean).join('、'),
     };
     const mangpai = {
         strength: formatMangpaiStrength(input, relations),
@@ -547,6 +629,7 @@ export function buildBaziAnalysisProfile(input: BaziAnalysisInput): BaziAnalysis
         dayMasterProperty,
         yinYangReference,
         shufang,
+        shufangDetail: detail,
         mangpai,
         summary: {
             dayMasterProperty,
@@ -562,6 +645,8 @@ export function isBaziAnalysisProfile(value: unknown): value is BaziAnalysisProf
         return false;
     }
     const candidate = value as Partial<BaziAnalysisProfile>;
+    const detail = candidate.shufangDetail;
+    const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === 'string');
     const isSummary = (item: unknown): item is { strength: string; structure: string } => (
         Boolean(item)
         && typeof item === 'object'
@@ -575,6 +660,21 @@ export function isBaziAnalysisProfile(value: unknown): value is BaziAnalysisProf
         && typeof candidate.dayMasterProperty === 'string'
         && typeof candidate.yinYangReference === 'string'
         && isSummary(candidate.shufang)
+        && typeof detail?.mainPattern?.name === 'string'
+        && typeof detail.mainPattern.state === 'string'
+        && typeof detail.mainPattern.reason === 'string'
+        && strings(detail.mainPattern.xiangShen)
+        && typeof detail.combinedPattern === 'string'
+        && typeof detail.strengthGrade === 'string'
+        && Number.isFinite(detail.samePartyPercent) && detail.samePartyPercent >= 0 && detail.samePartyPercent <= 100
+        && strings(detail.strengthBasis)
+        && Array.isArray(detail.outerPatterns)
+        && detail.outerPatterns.every((item) => typeof item?.name === 'string' && typeof item.source === 'string')
+        && typeof detail.usefulGods?.useful === 'string'
+        && typeof detail.usefulGods.method === 'string'
+        && typeof detail.usefulGods.reason === 'string'
+        && strings(detail.usefulGods.favorable) && strings(detail.usefulGods.unfavorable)
+        && (detail.tiaoHou === null || (strings(detail.tiaoHou?.stems) && typeof detail.tiaoHou.source === 'string' && typeof detail.tiaoHou.urgent === 'boolean'))
         && isSummary(candidate.mangpai)
         && Boolean(candidate.summary)
         && typeof candidate.summary?.dayMasterProperty === 'string'
