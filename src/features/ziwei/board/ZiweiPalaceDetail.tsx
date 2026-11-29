@@ -19,7 +19,7 @@ import {
 } from '../scope-layer';
 import { ganzhiColor, type ZiweiPalette } from './palette';
 import { TermInline, TermPress } from '../../../components/TermDetailModal';
-import { resolveZiweiFlowStar, resolveZiweiTerm, ZIWEI_GOD_CATEGORY, type GlossaryEntry } from '../../../core/glossary';
+import { resolveZiweiFlowStar, resolveZiweiTerm, ZIWEI_GOD_CATEGORY, type GlossaryTerm } from '../../../core/glossary';
 
 const SCOPE_ROWS: Array<{ scope: ZiweiDynamicScope; label: string; prefix: string }> = [
     { scope: 'decadal', label: '大限', prefix: '限' },
@@ -139,12 +139,12 @@ export function FlowStars({ names, style }: { names: string[]; style: StyleProp<
 }
 
 /** 宫位上长生、博士、岁前、将前四套十二神的值，按所在那一套查词条 */
-export function godEntry(label: string, value: string): GlossaryEntry | null {
+export function godEntry(label: string, value: string): GlossaryTerm | null {
     const category = ZIWEI_GOD_CATEGORY[label as keyof typeof ZIWEI_GOD_CATEGORY];
     return category && value ? resolveZiweiTerm(value, category) : null;
 }
 
-function Section({ title, first, term, styles, children }: { title: string; first?: boolean; term?: GlossaryEntry | null; styles: ZiweiDetailStyles; children: React.ReactNode }) {
+function Section({ title, first, term, styles, children }: { title: string; first?: boolean; term?: GlossaryTerm | null; styles: ZiweiDetailStyles; children: React.ReactNode }) {
     return (
         <View style={[styles.section, !first && styles.sectionRule]}>
             {term ? <TermPress entry={term} style={styles.termStart}><Text style={styles.sectionTitle}>{title}</Text></TermPress> : <Text style={styles.sectionTitle}>{title}</Text>}

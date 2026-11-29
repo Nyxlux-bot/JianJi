@@ -120,8 +120,56 @@ const checkQuote = (where, original, link) => {
 const STEMS = '甲乙丙丁戊己庚辛壬癸';
 const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
 
+// 正文是一个紧凑 JSON 数组。用字节定位，每次可以只读一条，包括含多字节汉字的词条。
+function prepareGlossaryFiles(source) {
+    const dir = path.join(root, 'src/data/glossary');
+    const records = [];
+    let offset = 1; // 跳过数组左括号
+    const entries = source.ALL_GLOSSARY_ENTRIES.map((entry) => {
+        const record = JSON.stringify(entry);
+        const length = Buffer.byteLength(record);
+        const term = { id: entry.id, category: entry.category, title: entry.title, aliases: entry.aliases, offset, length };
+        records.push(record);
+        offset += length + 1; // 分隔逗号或数组右括号
+        return term;
+    });
+    const directory = { entries, byteLength: offset, stageOrder: source.STAGE_ORDER, stageRank: source.STAGE_RANK,
+        seasonOrder: source.SEASON_ORDER, relationKindTerm: source.RELATION_KIND_TERM };
+    const files = {
+        'entries.book': '[' + records.join(',') + ']',
+        'index.json': JSON.stringify(directory),
+        'shensha-summaries.json': JSON.stringify(source.BAZI_SHENSHA_SUMMARY_BY_KEY),
+    };
+    const write = process.argv.includes('--write-assets');
+    if (write) fs.mkdirSync(dir, { recursive: true });
+    for (const [name, content] of Object.entries(files)) {
+        const file = path.join(dir, name);
+        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content) continue;
+        if (!write) throw new Error(`离线词典 ${name} 与词条原稿不同，请运行 npm run build:glossary。`);
+        fs.writeFileSync(file, content);
+    }
+    return fs.readFileSync(path.join(dir, 'entries.book'));
+}
+
 async function main() {
-    const glossary = await load('src/core/glossary/index.ts');
+    const source = await load('src/core/glossary/catalog.ts');
+    const bytes = prepareGlossaryFiles(source);
+    const terms = await load('src/core/glossary/index.ts');
+    const bodies = new Map();
+    for (const expected of source.ALL_GLOSSARY_ENTRIES) {
+        const ref = terms.getGlossaryEntryById(expected.id);
+        if (!ref) throw new Error(`词名索引缺少 ${expected.id}`);
+        const entry = JSON.parse(bytes.toString('utf8', ref.offset, ref.offset + ref.length));
+        if (JSON.stringify(entry) !== JSON.stringify(expected)) throw new Error(`离线正文与原稿不符：${expected.id}`);
+        bodies.set(entry.id, entry);
+    }
+    const withBody = (resolve) => (...args) => bodies.get(resolve(...args)?.id) ?? null;
+    const glossary = { ...source, ...terms,
+        findGlossaryEntry: withBody(terms.findGlossaryEntry), getGlossaryEntryById: withBody(terms.getGlossaryEntryById),
+        resolveBaziTerm: withBody(terms.resolveBaziTerm), resolveMeihuaTerm: withBody(terms.resolveMeihuaTerm),
+        resolveLiuyaoTerm: withBody(terms.resolveLiuyaoTerm), resolveQimenTerm: withBody(terms.resolveQimenTerm),
+        resolveQimenPattern: withBody(terms.resolveQimenPattern), resolveZiweiTerm: withBody(terms.resolveZiweiTerm),
+    };
     ({ matchQuote } = await load('src/core/glossary/quote-match.ts'));
     const engine = await load('src/core/bazi-shensha.ts');
     const catalog = await load('src/core/bazi-shensha-catalog.ts');

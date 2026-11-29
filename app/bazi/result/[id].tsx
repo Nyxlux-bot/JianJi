@@ -44,7 +44,7 @@ import {
     BaziResult,
 } from '../../../src/core/bazi-types';
 import { getBaziChartTimeLabel, getBaziTimeModeLabel } from '../../../src/core/bazi-time';
-import { findGlossaryEntry, resolveBaziTerm, resolveRelationSummary, type BaziTermCategory, type GlossaryEntry } from '../../../src/core/glossary';
+import { findGlossaryEntry, resolveBaziTerm, resolveRelationSummary, type BaziTermCategory, type GlossaryTerm } from '../../../src/core/glossary';
 import {
     buildBaziWuXingEnergy,
     type BaziWuXingEnergySnapshot,
@@ -1091,8 +1091,6 @@ const StemLine: React.FC<{
     );
 };
 
-/** 日柱的「元男 / 元女」与专业细盘日柱的主星，都指到日主 */
-const RIZHU_ENTRY = findGlossaryEntry('日主', 'bazi-rizhu');
 const DETAIL_TERM_CATEGORY: Partial<Record<string, BaziTermCategory>> = { xingYun: 'bazi-changsheng', ziZuo: 'bazi-changsheng', naYin: 'bazi-nayin' };
 const detailContext = (key: string, pillar: string, gan: string, zhi: string, dayGan: string): string => {
     if (key === 'xingYun') return `${pillar}星运 · 日干${dayGan}临${zhi}`;
@@ -1104,7 +1102,7 @@ const detailContext = (key: string, pillar: string, gan: string, zhi: string, da
 const TermText: React.FC<{
     value: string;
     category?: BaziTermCategory;
-    entry?: GlossaryEntry | null;
+    entry?: GlossaryTerm | null;
     context?: string;
     cellStyle?: StyleProp<ViewStyle>;
     style: StyleProp<TextStyle>;
@@ -1791,7 +1789,7 @@ const ProColumn: React.FC<{
         <View style={[styles.proColCenter, styles.proColStar]}>
             <TermText
                 value={(column.key === 'day' ? column.mainStarShort : column.mainStarFull) || '—'}
-                entry={column.key === 'day' ? RIZHU_ENTRY : resolveBaziTerm(column.mainStarFull, 'bazi-shishen')}
+                entry={column.key === 'day' ? findGlossaryEntry('日主', 'bazi-rizhu') : resolveBaziTerm(column.mainStarFull, 'bazi-shishen')}
                 context={`${column.label}天干 ${column.tianGan}`}
                 style={styles.proStarText}
                 numberOfLines={1}
@@ -1878,7 +1876,7 @@ const TaimingTable: React.FC<{ columns: ProChartColumnView[]; palette: Palette; 
                         <TermText
                             key={column.key}
                             value={(column.key === 'day' ? column.mainStarShort : column.mainStarFull) || '—'}
-                            entry={column.key === 'day' ? RIZHU_ENTRY : resolveBaziTerm(column.mainStarFull, 'bazi-shishen')}
+                            entry={column.key === 'day' ? findGlossaryEntry('日主', 'bazi-rizhu') : resolveBaziTerm(column.mainStarFull, 'bazi-shishen')}
                             context={`${column.label}天干 ${column.tianGan}`}
                             cellStyle={styles.tableCell}
                             style={styles.proStarText}

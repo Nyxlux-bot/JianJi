@@ -124,10 +124,18 @@ const config = getDefaultConfig(__dirname);
 
 // Add 'wasm' to asset extensions to resolve SQLite for web
 config.resolver.assetExts.push('wasm');
-// 书阁典籍正文（JSON）按资源打包、打开时再读，不进 JS 包
+// 书阁和词典正文按离线资源打包。
 config.resolver.assetExts.push('book');
 config.resolver.sourceExts.push('md');
 config.transformer.babelTransformerPath = require.resolve('./scripts/markdown-transformer.cjs');
+
+// 开发版仍使用同一个入口包，将未打开页面的模块初始化留到第一次使用时。
+const getTransformOptions = config.transformer.getTransformOptions;
+config.transformer.getTransformOptions = async (entries, options, getDependencies) => {
+  const result = await getTransformOptions(entries, options, getDependencies);
+  if (!options.dev) return result;
+  return { ...result, transform: { ...result.transform, inlineRequires: true } };
+};
 
 const defaultEnhanceMiddleware = config.server.enhanceMiddleware;
 config.server.enhanceMiddleware = (middleware, server) => {

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon, SparkleIcon } from '../../components/Icons';
 import PressableScale from '../../components/PressableScale';
 import { TermDetailProvider, TermPress } from '../../components/TermDetailModal';
-import { resolveQimenPattern, resolveQimenTerm, type GlossaryEntry } from '../../core/glossary';
+import { resolveQimenPattern, resolveQimenTerm, type GlossaryTerm } from '../../core/glossary';
 import { useTheme } from '../../theme/ThemeContext';
 import { buildResultPalette, type ResultPalette } from '../../theme/result-palette';
 import { webScrimBlur, webScrimProps } from '../../theme/web-enhance';
@@ -50,11 +50,11 @@ export default function QimenPalaceDetail({ result, palace, period, board, visib
         return element ? palette.element[element] : palette.ink;
     };
     const hidden = board.chief.hiddenStem;
-    const stemEntry = (stem: string | null | undefined): GlossaryEntry | null => (
+    const stemEntry = (stem: string | null | undefined): GlossaryTerm | null => (
         !stem ? null : stem === '甲' ? resolveQimenTerm('旬首', 'qimen-mark') : resolveQimenTerm(stem, 'qimen-stem')
     );
     // 注记标签不带干：克应按本宫天地盘干取格，其余按标记名找
-    const noteEntry = (label: string): GlossaryEntry | null => {
+    const noteEntry = (label: string): GlossaryTerm | null => {
         if (label.startsWith('十干克应')) return resolveQimenPattern(palace.heavenStem, palace.earthStem, hidden);
         if (label.startsWith('寄干克应')) return resolveQimenPattern(palace.hostedHeavenStem, palace.earthStem, hidden);
         return resolveQimenTerm(label, 'qimen-mark');

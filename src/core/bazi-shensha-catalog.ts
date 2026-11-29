@@ -1,5 +1,5 @@
 import { BaziShenShaCatalogItem } from './bazi-types';
-import { BAZI_SHENSHA_SUMMARY_BY_KEY } from './glossary/bazi-shensha';
+import shenShaSummaries from '../data/glossary/shensha-summaries.json';
 
 const SOURCE = 'https://www.fatemaster.ai/guides/shensha';
 
@@ -61,9 +61,10 @@ const RAW_CATALOG: BaziShenShaCatalogItem[] = [
     { key: 'tian-zhuan-ri', fullName: '天转日', aliases: [], category: '日煞', description: '天转日曜。', sourceRefs: [SOURCE] },
 ];
 
+const summaryByKey: Record<string, string> = shenShaSummaries;
 const CATALOG: BaziShenShaCatalogItem[] = RAW_CATALOG.map((item) => ({
     ...item,
-    description: BAZI_SHENSHA_SUMMARY_BY_KEY[item.key] ?? item.description,
+    description: summaryByKey[item.key] ?? item.description,
 }));
 
 export const BAZI_SHENSHA_CATALOG = CATALOG;

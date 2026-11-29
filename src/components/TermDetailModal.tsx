@@ -12,7 +12,8 @@ import DialogModal from './DialogModal';
 import PressableScale from './PressableScale';
 import { ChevronRightIcon, CloseIcon } from './Icons';
 import { getClassicBookMeta } from '../data/classics';
-import { BAZI_STRENGTH_GLOSSARY, SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone, type GlossaryStrip } from '../core/glossary';
+import { getGlossaryByCategory, SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone, type GlossaryStrip, type GlossaryTerm } from '../core/glossary';
+import { getCachedGlossaryEntry, loadGlossaryEntry } from '../core/glossary/load-entry';
 import { toRgba } from '../theme/bazi-theme';
 import { buildResultPalette, type ResultPalette } from '../theme/result-palette';
 import { useTheme } from '../theme/ThemeContext';
@@ -22,12 +23,14 @@ const SERIF = Platform.select({ ios: 'Songti SC', android: 'serif', default: 'se
 const CLOSE_BEFORE_NAVIGATE_MS = 160;
 
 interface OpenState {
-    entry: GlossaryEntry;
+    term: GlossaryTerm;
+    entry?: GlossaryEntry;
+    failed?: boolean;
     context?: string;
 }
 
 interface TermDetailApi {
-    open: (entry: GlossaryEntry, context?: string) => void;
+    open: (term: GlossaryTerm, context?: string) => void;
     palette: ResultPalette;
 }
 
@@ -48,11 +51,21 @@ export function TermDetailProvider({ children, onLeave }: {
     const [visible, setVisible] = useState(false);
     const navigateTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-    const open = useCallback((entry: GlossaryEntry, context?: string) => {
-        setState({ entry, context });
+    const open = useCallback((term: GlossaryTerm, context?: string) => {
+        const request = { term, context, entry: getCachedGlossaryEntry(term.id) };
+        setState(request);
         setVisible(true);
+        if (!request.entry) {
+            void loadGlossaryEntry(term).then(
+                (entry) => setState((current) => current === request ? { ...request, entry } : current),
+                () => setState((current) => current === request ? { ...request, failed: true } : current),
+            );
+        }
     }, []);
-    const close = useCallback(() => setVisible(false), []);
+    const close = useCallback(() => {
+        setVisible(false);
+        setState((current) => current?.entry ? current : null);
+    }, []);
     const openBook = useCallback((link: GlossaryClassicBookLink, quote: string | undefined, from: string) => {
         setVisible(false);
         onLeave?.();
@@ -69,7 +82,8 @@ export function TermDetailProvider({ children, onLeave }: {
     return (
         <TermDetailContext.Provider value={api}>
             {children}
-            <TermDetailModal state={state} visible={visible} onClose={close} onOpenBook={openBook} palette={palette} />
+            {state && <TermDetailModal state={state} visible={visible} onClose={close}
+                onRetry={() => open(state.term, state.context)} onOpenBook={openBook} palette={palette} />}
         </TermDetailContext.Provider>
     );
 }
@@ -79,7 +93,7 @@ export function TermDetailProvider({ children, onLeave }: {
  * 没有词条或页面外层没有 Provider 时，原样渲染。
  */
 export function TermPress({ entry, context, style, innerStyle, hitSlop = 4, children }: {
-    entry: GlossaryEntry | null | undefined;
+    entry: GlossaryTerm | null | undefined;
     context?: string;
     style?: StyleProp<ViewStyle>;
     /** 淡金底那一层的排版，如多个子元素横排时传 { flexDirection: 'row', alignItems: 'center' } */
@@ -109,7 +123,7 @@ export function TermPress({ entry, context, style, innerStyle, hitSlop = 4, chil
 
 /** 句子里的可点术语（嵌在 Text 里）：没有底色，只换手型；没有词条时原样输出 */
 export function TermInline({ entry, context, style, children }: {
-    entry: GlossaryEntry | null | undefined;
+    entry: GlossaryTerm | null | undefined;
     context?: string;
     style?: StyleProp<TextStyle>;
     children: React.ReactNode;
@@ -151,16 +165,17 @@ const toneColor = (palette: ResultPalette, tone?: GlossaryItemTone): string => {
     return palette.heading;
 };
 
-function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
-    state: OpenState | null;
+function TermDetailModal({ state, visible, onClose, onRetry, onOpenBook, palette }: {
+    state: OpenState;
     visible: boolean;
     onClose: () => void;
+    onRetry: () => void;
     onOpenBook: (link: GlossaryClassicBookLink, quote: string | undefined, from: string) => void;
     palette: ResultPalette;
 }) {
     const { width, height } = useWindowDimensions();
     const styles = useMemo(() => makeStyles(palette), [palette]);
-    const entry = state?.entry;
+    const entry = state.entry;
 
     const links = useMemo(() => {
         if (!entry) return [];
@@ -188,8 +203,8 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
         return [...titles];
     }, [entry]);
 
-    if (!entry) return null;
-    const isStage = entry.category === 'bazi-changsheng';
+    const isStage = entry?.category === 'bazi-changsheng';
+    const strip = state.term.strip ?? entry?.strip;
     const hasSource = links.some((item) => item.quote);
 
     return (
@@ -202,16 +217,22 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                     aria-modal
                 >
                     <View style={styles.header}>
-                        <Text style={styles.tag}>{entry.categoryLabel}</Text>
-                        <Text style={styles.title} accessibilityRole="header">{entry.title}</Text>
-                        {entry.subtitle ? <Text style={styles.subtitle}>{entry.subtitle}</Text> : null}
-                        {state?.context ? <Text style={styles.contextChip}>{state.context}</Text> : null}
+                        {entry && <Text style={styles.tag}>{entry.categoryLabel}</Text>}
+                        <Text style={styles.title} accessibilityRole="header">{state.term.title}</Text>
+                        {entry?.subtitle ? <Text style={styles.subtitle}>{entry.subtitle}</Text> : null}
+                        {state.context ? <Text style={styles.contextChip}>{state.context}</Text> : null}
                         <PressableScale onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="关闭">
                             <CloseIcon size={18} color={palette.muted} />
                         </PressableScale>
                     </View>
 
-                    <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
+                    {!entry && <View style={styles.pending}>
+                        <Text style={styles.note} accessibilityLiveRegion="polite">{state.failed ? '释义读取失败' : '正在读取释义…'}</Text>
+                        {state.failed && <PressableScale accessibilityRole="button" onPress={onRetry} style={styles.retry}>
+                            <Text style={styles.linkAction}>重新读取</Text>
+                        </PressableScale>}
+                    </View>}
+                    {entry && <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
                         <Text style={styles.summary}>{entry.summary}</Text>
 
                         {entry.focusHint ? (
@@ -224,9 +245,9 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                         ) : null}
 
                         {isStage ? <StageStrip current={entry.title} palette={palette} styles={styles} /> : null}
-                        {entry.category === 'bazi-strength' ? <StrengthStrip current={entry.title} palette={palette} styles={styles} /> : null}
+                        {entry.category === 'bazi-strength' ? <StrengthStrip grades={getGlossaryByCategory('bazi-strength')} current={entry.title} palette={palette} styles={styles} /> : null}
                         {entry.category === 'wuxing-season' ? <SeasonStrip current={entry.title} palette={palette} styles={styles} /> : null}
-                        {entry.strip ? <RankStrip strip={entry.strip} palette={palette} styles={styles} /> : null}
+                        {strip ? <RankStrip strip={strip} palette={palette} styles={styles} /> : null}
 
                         {entry.blocks.map((block) => (
                             <View key={block.heading} style={styles.section}>
@@ -286,9 +307,9 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                             {unpunctuated.length > 0 ? `${unpunctuated.map((t) => `《${t}》`).join('')}书阁底本无标点，标点为本应用所加；` : ''}
                             今译与精评为本应用所写。
                         </Text>
-                    </ScrollView>
+                    </ScrollView>}
 
-                    <View style={styles.footer}>
+                    {entry && <View style={styles.footer}>
                         <Text style={styles.footTitle}>{hasSource || links.length === 0 ? '书阁原典' : '延伸阅读'}</Text>
                         {links.length > 0 ? links.map(({ link, quote }) => (
                             <PressableScale
@@ -306,7 +327,7 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                         )) : (
                             <Text style={styles.noLink}>书阁暂未收录此条专篇</Text>
                         )}
-                    </View>
+                    </View>}
                 </View>
             </View>
         </DialogModal>
@@ -357,10 +378,10 @@ const StageStrip: React.FC<{ current: string; palette: ResultPalette; styles: St
     );
 };
 
-const StrengthStrip: React.FC<{ current: string; palette: ResultPalette; styles: Styles }> = ({ current, palette, styles }) => (
+const StrengthStrip: React.FC<{ grades: GlossaryTerm[]; current: string; palette: ResultPalette; styles: Styles }> = ({ grades, current, palette, styles }) => (
     <View style={styles.stageWrap}>
         <SectionHeading text="九档" styles={styles} />
-        {[BAZI_STRENGTH_GLOSSARY.slice(0, 5), BAZI_STRENGTH_GLOSSARY.slice(5)].map((row) => (
+        {[grades.slice(0, 5), grades.slice(5)].map((row) => (
             <View key={row[0].id} style={styles.stageRow}>
                 {row.map(({ title }) => (
                     <View key={title} style={[styles.stageChip, { backgroundColor: palette.chipBg }, title === current && { borderColor: palette.gold }]}>
@@ -466,6 +487,8 @@ const makeStyles = (palette: ResultPalette) => StyleSheet.create({
     },
     closeBtn: { position: 'absolute', top: 6, right: 6, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
     body: { flexGrow: 0, flexShrink: 1 },
+    pending: { alignItems: 'center', justifyContent: 'center', minHeight: 76, padding: 12 },
+    retry: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12 },
     bodyContent: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 18, gap: 18 },
     summary: { fontSize: 15, lineHeight: 25, color: palette.ink, textAlign: 'justify' },
     facts: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: palette.hairline },

@@ -126,3 +126,9 @@ export interface GlossaryEntry {
     /** 精评下方的十二格横带，排盘页打开时按本盘补上 */
     strip?: GlossaryStrip;
 }
+
+/** 盘面用于匹配和点击的轻量词条。位置是离线正文中的 UTF-8 字节范围。 */
+export interface GlossaryTerm extends Pick<GlossaryEntry, 'id' | 'category' | 'title' | 'aliases' | 'strip'> {
+    offset: number;
+    length: number;
+}
