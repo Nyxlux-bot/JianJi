@@ -25,6 +25,7 @@ export const BOOK_FILES: Record<string, number> = {
     qiongtongbaojian: require('./books/qiongtongbaojian.book'),
     shenfengtongkao: require('./books/shenfengtongkao.book'),
     ziweidoushuquanshu: require('./books/ziweidoushuquanshu.book'),
+    ziweidoushu: require('./books/ziweidoushu.book'),
     taiqingshenjian: require('./books/taiqingshenjian.book'),
     renlundatongfu: require('./books/renlundatongfu.book'),
     shenxiangquanbian: require('./books/shenxiangquanbian.book'),
@@ -41,4 +42,5 @@ export const BOOK_FILES: Record<string, number> = {
     yiyin: require('./books/yiyin.book'),
     bushizhengzong: require('./books/bushizhengzong.book'),
     zengshanbuyi: require('./books/zengshanbuyi.book'),
+    qimendunjiamijidaquan: require('./books/qimendunjiamijidaquan.book'),
 };

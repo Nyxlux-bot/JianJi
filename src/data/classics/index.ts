@@ -29,11 +29,23 @@ export interface ClassicBookMeta {
     chapters: ClassicChapterMeta[];
 }
 
+export type ClassicDiagram =
+    | {
+        kind: 'palace';
+        cells: Record<string, string>;
+        center?: string;
+        links?: [string, string, 'line' | 'dash' | 'arrow' | 'dasharrow'][];
+        /** 少数难以辨认的印本小字，按原宫位保留字形。 */
+        smallPrint?: Record<string, { width: number; height: number; path: string }>;
+    }
+    | { kind: 'drawing'; width: number; height: number; xml: string };
+
 export interface ClassicChapter {
     id: string;
     title: string;
     volume?: string;
     text: string;
+    diagrams?: Record<string, ClassicDiagram>;
 }
 
 export const CLASSIC_BOOKS = index as ClassicBookMeta[];

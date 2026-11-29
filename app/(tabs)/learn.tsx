@@ -41,6 +41,9 @@ const LEAN = 4.55;
 const PRESS_SPRING = { stiffness: 415, damping: 19.7, mass: 1 };
 // 书叶中栏竖排篇名最多放这么多字（叶高固定，留足底部对内框线的呼吸间距）
 const LEAF_CHAPTER_CHARS = 10;
+// 书叶/案头续读签竖排书名：7 字以内单列，超过 7 字自右向左双列排布，优先按语义词尾断行
+const VERTICAL_TITLE_SINGLE_MAX = 7;
+const VERTICAL_TITLE_SUFFIXES = ['初级讲义', '中级讲义', '高级讲义', '秘笈大全', '讲义', '大全', '全书'];
 // 纯序跋/凡例/目录类开篇：未读时跳过，优先展示第一篇正文
 const FRONT_MATTER_RE = /^(?:(?:《[^》]+》)?(?:自|原|总|罗|重刻|新刻|[\u4e00-\u9fff]{1,6})?[序叙](?:[一二三四五六七八九十\d]|录)?(?:\s*[［\[].*)?|进《[^》]+》疏.*|(?:《[^》]+》|[\u4e00-\u9fff]{1,6})?凡例|提要|目录|前言|引言|题辞|卷首)$/;
 // 竖排标点映射：将横排括号与破折号转为直排形态，顿号转居中中点避免左下偏移
@@ -326,6 +329,11 @@ function DeskCard({ book, saved, styles }: { book: ClassicBookMeta; saved: NonNu
     const now = book.chapters[index] ?? book.chapters[0];
     const pct = Math.round(progress * 100);
     const pctWidth = Math.max(4, Math.min(100, pct));
+    const titleCols = splitVerticalTitle(book.title);
+    const titleDual = titleCols.length > 1;
+    const maxColChars = Math.max(...titleCols.map((col) => Array.from(col).length));
+    const singleDeskTitleStyle = maxColChars >= 6 ? styles.deskTitleLong : maxColChars === 5 ? styles.deskTitleMid : null;
+    const dualDeskTitleStyle = maxColChars >= 6 ? styles.deskTitleDualCompact : styles.deskTitleDualText;
     return (
         <Pressable
             onPress={() => router.push({ pathname: '/learn/reader', params: { book: book.id } })}
@@ -336,9 +344,19 @@ function DeskCard({ book, saved, styles }: { book: ClassicBookMeta; saved: NonNu
             accessibilityLabel={`续读${book.title}，${bookByLine(book)}，第 ${index + 1} / ${book.chapters.length} 篇 ${now?.title ?? ''}，${pct}%`}
         >
             <Animated.View style={[styles.desk, lean.style]}>
-                <View style={styles.deskSlip}>
-                    <View style={styles.deskSlipIn}>
-                        <Text style={styles.deskTitle} allowFontScaling={false}>{stack(book.title)}</Text>
+                <View style={[styles.deskSlip, titleDual && styles.deskSlipDual]}>
+                    <View style={[styles.deskSlipIn, titleDual && styles.deskSlipInDual]}>
+                        {titleDual ? (
+                            <View style={styles.deskTitleDual}>
+                                {titleCols.map((col, colIndex) => (
+                                    <Text key={colIndex} style={[styles.deskTitle, dualDeskTitleStyle]} allowFontScaling={false}>
+                                        {stack(col)}
+                                    </Text>
+                                ))}
+                            </View>
+                        ) : (
+                            <Text style={[styles.deskTitle, singleDeskTitleStyle]} allowFontScaling={false}>{stack(titleCols[0])}</Text>
+                        )}
                     </View>
                 </View>
                 <View style={styles.deskMain}>
@@ -375,6 +393,14 @@ function BookLeaf({ book, saved, styles }: { book: ClassicBookMeta; saved: Saved
     const chapter = index >= 0 ? book.chapters[index] : pickLeadChapter(book);
     const note = chapter ? formatLeafNote(index >= 0 ? `续·${chapter.title}` : chapter.title) : '';
     const seal = dynastySeal(book.dynasty);
+    const titleCols = splitVerticalTitle(book.title);
+    const titleDual = titleCols.length > 1;
+    const maxColChars = Math.max(...titleCols.map((col) => Array.from(col).length));
+    const dualLeafTitleStyle = maxColChars >= 8
+        ? styles.leafTitleDualTight
+        : maxColChars >= 6
+            ? styles.leafTitleDualCompact
+            : styles.leafTitleDualText;
     return (
         <Pressable
             onPress={() => router.push({ pathname: '/learn/reader', params: { book: book.id } })}
@@ -388,7 +414,17 @@ function BookLeaf({ book, saved, styles }: { book: ClassicBookMeta; saved: Saved
                 <View style={styles.leafFrame}>
                     <View style={styles.leafFrameIn}>
                         <View style={styles.leafColTitle}>
-                            <Text style={styles.leafTitle} allowFontScaling={false}>{stack(book.title)}</Text>
+                            {titleDual ? (
+                                <View style={styles.leafTitleDual}>
+                                    {titleCols.map((col, colIndex) => (
+                                        <Text key={colIndex} style={[styles.leafTitle, dualLeafTitleStyle]} allowFontScaling={false}>
+                                            {stack(col)}
+                                        </Text>
+                                    ))}
+                                </View>
+                            ) : (
+                                <Text style={styles.leafTitle} allowFontScaling={false}>{stack(titleCols[0])}</Text>
+                            )}
                         </View>
                         <View style={styles.leafColNote}>
                             <Text style={[styles.leafNote, index >= 0 && styles.leafNoteOn]} allowFontScaling={false}>{stack(note)}</Text>
@@ -582,6 +618,24 @@ function formatLeafNote(text: string): string {
     return clean.join('');
 }
 
+/** 竖排书名分栏：超过 7 字拆成自右向左两列（优先按语义词尾断行，避免割裂书名），保持宋刻扉页气韵且不溢出 */
+function splitVerticalTitle(title: string): string[] {
+    const chars = Array.from(normalizeVertical(title));
+    if (chars.length <= VERTICAL_TITLE_SINGLE_MAX) return [chars.join('')];
+    const joined = chars.join('');
+    for (const suffix of VERTICAL_TITLE_SUFFIXES) {
+        if (!joined.endsWith(suffix)) continue;
+        const prefix = joined.slice(0, joined.length - suffix.length);
+        const prefixLen = Array.from(prefix).length;
+        const suffixLen = Array.from(suffix).length;
+        if (prefixLen >= 2 && prefixLen <= VERTICAL_TITLE_SINGLE_MAX && suffixLen >= 2 && suffixLen <= VERTICAL_TITLE_SINGLE_MAX) {
+            return [prefix, suffix];
+        }
+    }
+    const splitAt = Math.ceil(chars.length / 2);
+    return [chars.slice(0, splitAt).join(''), chars.slice(splitAt).join('')];
+}
+
 /** RN 没有竖排：规范标点与中点后一字一行 */
 function stack(text: string): string {
     return Array.from(normalizeVertical(text)).join('\n');
@@ -646,8 +700,15 @@ const makeStyles = (palette: ResultPalette, tones: LeafTones) => StyleSheet.crea
     mastDesc: { marginTop: 2, fontSize: 12.5, lineHeight: 18, color: palette.body },
     desk: { marginTop: 14, flexDirection: 'row', gap: 14, padding: 14, borderRadius: 6, borderWidth: 1, borderColor: tones.frame, backgroundColor: tones.leafHi },
     deskSlip: { width: 58, padding: 3, borderWidth: 1, borderColor: tones.frame },
+    deskSlipDual: { width: 64 },
     deskSlipIn: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderWidth: 1, borderColor: tones.frame },
+    deskSlipInDual: { paddingVertical: 8 },
     deskTitle: { fontFamily: SERIF, fontSize: 23, lineHeight: 28, fontWeight: '700', textAlign: 'center', color: palette.heading },
+    deskTitleMid: { fontSize: 19, lineHeight: 24 },
+    deskTitleLong: { fontSize: 17, lineHeight: 20 },
+    deskTitleDual: { flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'center', gap: 3 },
+    deskTitleDualText: { fontSize: 15.5, lineHeight: 20 },
+    deskTitleDualCompact: { fontSize: 14, lineHeight: 17.5 },
     deskMain: { flex: 1, minWidth: 0, justifyContent: 'space-between' },
     deskTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     deskMark: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -672,8 +733,12 @@ const makeStyles = (palette: ResultPalette, tones: LeafTones) => StyleSheet.crea
     leaf: { height: 248, paddingTop: 8, paddingHorizontal: 8, borderRadius: 4, backgroundColor: tones.leaf },
     leafFrame: { flex: 1, padding: 3, borderWidth: 1, borderColor: tones.frame },
     leafFrameIn: { flex: 1, flexDirection: 'row-reverse', borderWidth: 1, borderColor: tones.frame },
-    leafColTitle: { flex: 1.5, alignItems: 'center', paddingVertical: 14 },
+    leafColTitle: { flex: 1.5, alignItems: 'center', paddingVertical: 14, overflow: 'hidden' },
     leafTitle: { fontFamily: SERIF, fontSize: 19, lineHeight: 24, fontWeight: '700', textAlign: 'center', color: palette.heading },
+    leafTitleDual: { flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'center', gap: 4 },
+    leafTitleDualText: { fontSize: 16, lineHeight: 22 },
+    leafTitleDualCompact: { fontSize: 15, lineHeight: 20 },
+    leafTitleDualTight: { fontSize: 13.5, lineHeight: 18 },
     leafColNote: { flex: 1, alignItems: 'center', paddingVertical: 14, overflow: 'hidden', borderLeftWidth: 1, borderRightWidth: 1, borderColor: tones.rule },
     leafNote: { fontSize: 11.5, lineHeight: 14, textAlign: 'center', color: palette.muted },
     leafNoteOn: { color: palette.gold },

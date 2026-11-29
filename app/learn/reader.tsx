@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import SheetModal from '../../src/components/SheetModal';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from 'react-native';
+import ClassicDiagramView from '../../src/components/ClassicDiagramView';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -19,8 +20,200 @@ import { buildResultPalette, type ResultPalette } from '../../src/theme/result-p
 import { useTheme } from '../../src/theme/ThemeContext';
 
 const SERIF = Platform.select({ ios: 'Songti SC', android: 'serif', default: 'serif' });
-const SIZES = [{ size: 16, lineHeight: 30, label: '小' }, { size: 18, lineHeight: 34, label: '中' }, { size: 20, lineHeight: 38, label: '大' }];
+const SIZES = [
+    { size: 16, lineHeight: 30, baihuaSize: 14.5, baihuaLineHeight: 25, tableSize: 13, tableLineHeight: 20, label: '小' },
+    { size: 18, lineHeight: 34, baihuaSize: 16, baihuaLineHeight: 28, tableSize: 14.5, tableLineHeight: 22, label: '中' },
+    { size: 20, lineHeight: 38, baihuaSize: 17.5, baihuaLineHeight: 31, tableSize: 16, tableLineHeight: 25, label: '大' },
+];
 const TOC_ROW = 44;
+const BAIHUA_PREFIX = '【白话】';
+const SUBHEADING_RE = /^【([^】]{1,36})】$/;
+const TABLE_SEP_RE = /^\|[\s:|-]+\|$/;
+const FIGURE_RE = /^!\[([^\]]+)\]\(([a-z0-9-]+)\)$/;
+
+type FontSpec = (typeof SIZES)[number];
+type QuoteRange = { start: number; end: number };
+type ReaderBlock =
+    | { kind: 'quote'; key: string; start: number; paragraphs: string[] }
+    | { kind: 'subheading'; key: string; title: string }
+    | { kind: 'baihua'; key: string; paragraphs: string[] }
+    | { kind: 'table'; key: string; rows: string[][] }
+    | { kind: 'paragraph'; key: string; text: string };
+
+function isPipeRow(line: string): boolean {
+    const trimmed = line.trim();
+    return trimmed.length >= 3 && trimmed.startsWith('|') && trimmed.endsWith('|');
+}
+
+function parsePipeCells(line: string): string[] {
+    return line.trim().slice(1, -1).split('|').map((cell) => cell.trim());
+}
+
+/** 估算表格单元格显示宽度（全角字计 1，半角/数字/标点计 0.58），用于同列跨行对齐 */
+function measureVisualUnits(text: string): number {
+    let units = 0;
+    for (const ch of text) {
+        units += ch.charCodeAt(0) > 0x2e7f ? 1 : 0.58;
+    }
+    return units;
+}
+
+/** 引文框只显示纯文字：去掉【白话】前缀，表格行改成空格分隔、分隔线不显示，图示行换成图名 */
+function plainQuoteText(text: string): string {
+    const trimmed = text.trim();
+    if (TABLE_SEP_RE.test(trimmed)) return '';
+    if (isPipeRow(trimmed)) return parsePipeCells(trimmed).join('　');
+    const figure = FIGURE_RE.exec(trimmed);
+    if (figure) return `〔${figure[1]}〕`;
+    return trimmed.startsWith(BAIHUA_PREFIX) ? trimmed.slice(BAIHUA_PREFIX.length).trimStart() : text;
+}
+
+/** 将段落列表组织为阅读块：保留与 paragraphs 完全一致的索引边界，绝不破坏查典 quoteRange 定位 */
+function buildReaderBlocks(paragraphs: string[], quoteRange: QuoteRange | null, chapterId: string, query?: string): ReaderBlock[] {
+    const blocks: ReaderBlock[] = [];
+    const appendSlice = (from: number, to: number) => {
+        let i = from;
+        while (i < to) {
+            const raw = paragraphs[i];
+            const trimmed = raw.trim();
+            // 1. 连续多行 | ... | 合并为古典细线表格（单行 | ... | 不成表，兼容《悟真篇》等古本原字）
+            if (isPipeRow(trimmed)) {
+                let end = i + 1;
+                while (end < to && isPipeRow(paragraphs[end])) end++;
+                if (end - i >= 2) {
+                    const parsedRows = paragraphs
+                        .slice(i, end)
+                        .filter((line) => !TABLE_SEP_RE.test(line.trim()))
+                        .map(parsePipeCells);
+                    // 表头加分隔线只剩一行时也按表画，分隔线不当正文
+                    if (parsedRows.length >= 1) {
+                        const colCount = Math.max(...parsedRows.map((row) => row.length));
+                        const normalizedRows = parsedRows.map((row) => (
+                            row.length < colCount ? [...row, ...Array(colCount - row.length).fill('')] : row
+                        ));
+                        blocks.push({ kind: 'table', key: `table-${i}`, rows: normalizedRows });
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+            // 2. 连续【白话】段落归为同一导读引用块，去前缀、不加首行全角缩进
+            if (trimmed.startsWith(BAIHUA_PREFIX)) {
+                const start = i;
+                const items: string[] = [];
+                while (i < to && paragraphs[i].trim().startsWith(BAIHUA_PREFIX)) {
+                    const body = paragraphs[i].trim().slice(BAIHUA_PREFIX.length).trimStart();
+                    if (body) items.push(body);
+                    i++;
+                }
+                if (items.length > 0) {
+                    blocks.push({ kind: 'baihua', key: `baihua-${start}`, paragraphs: items });
+                }
+                continue;
+            }
+            // 3. 篇内小标题：整行【...】（非【白话】）
+            const headingMatch = SUBHEADING_RE.exec(trimmed);
+            if (headingMatch && headingMatch[1] !== '白话') {
+                blocks.push({ kind: 'subheading', key: `sub-${i}`, title: headingMatch[1] });
+                i++;
+                continue;
+            }
+            // 4. 普通古籍正文段落
+            blocks.push({ kind: 'paragraph', key: `p-${i}`, text: raw });
+            i++;
+        }
+    };
+
+    if (!quoteRange) {
+        appendSlice(0, paragraphs.length);
+        return blocks;
+    }
+    appendSlice(0, quoteRange.start);
+    blocks.push({
+        kind: 'quote',
+        key: `quote-${chapterId}-${quoteRange.start}-${query ?? ''}`,
+        start: quoteRange.start,
+        paragraphs: paragraphs.slice(quoteRange.start, quoteRange.end + 1).map(plainQuoteText).filter(Boolean),
+    });
+    appendSlice(quoteRange.end + 1, paragraphs.length);
+    return blocks;
+}
+
+/** 古典细线表格卡片：首行淡金表头、斑马纹细线分隔、按列宽跨行对齐并支持横向滚动与三档字号缩放 */
+function ReaderTable({ rows, font, styles }: { rows: string[][]; font: FontSpec; styles: Styles }) {
+    const colSpecs = useMemo(() => {
+        const colCount = rows[0]?.length ?? 0;
+        const padX = 20;
+        const minW = Math.round(font.tableSize * 2.4) + padX;
+        const maxEm = colCount <= 3 ? 15 : 10.5;
+        const maxW = Math.round(font.tableSize * maxEm) + padX;
+        return Array.from({ length: colCount }, (_, colIndex) => {
+            let maxUnits = 0;
+            for (const row of rows) {
+                const units = measureVisualUnits(row[colIndex] ?? '');
+                if (units > maxUnits) maxUnits = units;
+            }
+            const width = Math.max(minW, Math.min(maxW, Math.ceil(maxUnits * font.tableSize * 1.08) + padX));
+            const centered = colCount >= 4 && maxUnits <= 2.6;
+            return { width, centered };
+        });
+    }, [rows, font.tableSize]);
+
+    const colCount = colSpecs.length;
+    return (
+        <View style={styles.tableCard}>
+            <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator
+                nestedScrollEnabled
+                contentContainerStyle={styles.tableScrollContent}
+            >
+                <View style={[styles.tableInner, { width: colSpecs.reduce((sum, col) => sum + col.width, 0) }]}>
+                    {rows.map((row, rowIndex) => {
+                        const isHead = rowIndex === 0;
+                        const isStripe = rowIndex > 0 && rowIndex % 2 === 0;
+                        return (
+                            <View
+                                key={rowIndex}
+                                style={[
+                                    styles.tableRow,
+                                    isHead ? styles.tableHeadRow : isStripe && styles.tableStripeRow,
+                                    rowIndex === rows.length - 1 && styles.tableRowLast,
+                                ]}
+                            >
+                                {row.map((cell, colIndex) => {
+                                    const spec = colSpecs[colIndex];
+                                    const isLead = !isHead && colIndex === 0 && colCount >= 2 && spec.width <= Math.round(font.tableSize * 9) + 20;
+                                    return (
+                                        <View
+                                            key={colIndex}
+                                            style={[
+                                                styles.tableCell,
+                                                colIndex > 0 && styles.tableCellBorder,
+                                                { flexBasis: spec.width, minWidth: spec.width, flexGrow: spec.width, flexShrink: 0 },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    isHead ? styles.tableHeadText : styles.tableCellText,
+                                                    isLead && styles.tableCellLead,
+                                                    (isHead || spec.centered) && styles.tableCellCenter,
+                                                    { fontSize: font.tableSize, lineHeight: font.tableLineHeight },
+                                                ]}
+                                            >
+                                                {cell}
+                                            </Text>
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        );
+                    })}
+                </View>
+            </ScrollView>
+        </View>
+    );
+}
 
 export default function ReaderPage() {
     const { Colors } = useTheme();
@@ -72,6 +265,10 @@ export default function ReaderPage() {
         if (!preview || !params.q || !book || chapter?.id !== params.chapter) return null;
         return findQuoteParagraphRange(paragraphs, params.q, book.id);
     }, [preview, params.q, params.chapter, book, chapter?.id, paragraphs]);
+    const blocks = useMemo(
+        () => (chapter ? buildReaderBlocks(paragraphs, quoteRange, chapter.id, params.q) : []),
+        [paragraphs, quoteRange, chapter, params.q],
+    );
     const quoteScrolled = useRef(false);
     useEffect(() => {
         quoteScrolled.current = false;
@@ -229,19 +426,18 @@ export default function ReaderPage() {
                     <View style={styles.ornamentDiamond} />
                     <View style={styles.ornamentLine} />
                 </View>
-                {paragraphs.map((paragraph, i) => {
-                    if (quoteRange && i === quoteRange.start) {
-                        const span = paragraphs.slice(quoteRange.start, quoteRange.end + 1);
+                {blocks.map((block, blockIndex) => {
+                    if (block.kind === 'quote') {
                         return (
-                            <View key={`quote-${chapter.id}-${i}-${params.q ?? ''}`} onLayout={(event) => scrollToQuote(event.nativeEvent.layout.y)}>
+                            <View key={block.key} onLayout={(event) => scrollToQuote(event.nativeEvent.layout.y)}>
                                 <Text style={styles.quoteCaption}>{params.from ? `「${params.from}」释义所引` : '释义所引'}</Text>
                                 <View style={styles.quoteBox}>
-                                    {span.map((text, offset) => (
+                                    {block.paragraphs.map((text, offset) => (
                                         <Text
-                                            key={i + offset}
+                                            key={block.start + offset}
                                             style={[
                                                 styles.paragraph,
-                                                offset === span.length - 1 && styles.quoteParagraphLast,
+                                                offset === block.paragraphs.length - 1 && styles.quoteParagraphLast,
                                                 { fontSize: font.size, lineHeight: font.lineHeight },
                                             ]}
                                         >
@@ -252,9 +448,54 @@ export default function ReaderPage() {
                             </View>
                         );
                     }
-                    if (quoteRange && i > quoteRange.start && i <= quoteRange.end) return null;
+                    if (block.kind === 'subheading') {
+                        return (
+                            <View key={block.key} style={[styles.subheadingRow, blockIndex === 0 && styles.subheadingFirst]}>
+                                <View style={styles.subheadingBar} />
+                                <Text
+                                    style={[
+                                        styles.subheadingText,
+                                        { fontSize: font.size, lineHeight: Math.round(font.size * 1.55) },
+                                    ]}
+                                >
+                                    {block.title}
+                                </Text>
+                            </View>
+                        );
+                    }
+                    if (block.kind === 'baihua') {
+                        return (
+                            <View key={block.key} style={styles.baihuaBox}>
+                                <View style={styles.baihuaTag}>
+                                    <Text style={styles.baihuaTagText}>白话</Text>
+                                </View>
+                                {block.paragraphs.map((body, idx) => (
+                                    <Text
+                                        key={idx}
+                                        style={[
+                                            styles.baihuaText,
+                                            idx < block.paragraphs.length - 1 && styles.baihuaTextGap,
+                                            { fontSize: font.baihuaSize, lineHeight: font.baihuaLineHeight },
+                                        ]}
+                                    >
+                                        {body}
+                                    </Text>
+                                ))}
+                            </View>
+                        );
+                    }
+                    if (block.kind === 'table') {
+                        return <ReaderTable key={block.key} rows={block.rows} font={font} styles={styles} />;
+                    }
+                    const figure = FIGURE_RE.exec(block.text);
+                    const diagram = figure && chapter.diagrams?.[figure[2]];
+                    if (figure && diagram) {
+                        return <ClassicDiagramView key={block.key} diagram={diagram} title={figure[1]} palette={palette} large={fontSize === 2} />;
+                    }
                     return (
-                        <Text key={i} style={[styles.paragraph, { fontSize: font.size, lineHeight: font.lineHeight }]}>{'　　'}{paragraph}</Text>
+                        <Text key={block.key} style={[styles.paragraph, { fontSize: font.size, lineHeight: font.lineHeight }]}>
+                            {'　　'}{block.text}
+                        </Text>
                     );
                 })}
             </ScrollView>
@@ -310,7 +551,24 @@ export default function ReaderPage() {
     );
 }
 
-const makeStyles = (palette: ResultPalette) => StyleSheet.create({
+type Styles = ReturnType<typeof makeStyles>;
+
+const makeStyles = (palette: ResultPalette) => {
+    const goldAccent = palette.isLight ? '#8a6312' : palette.gold;
+    const tableBorder = palette.isLight ? 'rgba(138, 99, 18, 0.28)' : 'rgba(207, 181, 59, 0.28)';
+    const tableGrid = palette.isLight ? 'rgba(138, 99, 18, 0.16)' : 'rgba(255, 255, 255, 0.09)';
+    const tableHeadBg = palette.isLight ? 'rgba(243, 232, 208, 0.85)' : 'rgba(207, 181, 59, 0.12)';
+    const tableHeadRule = palette.isLight ? 'rgba(138, 99, 18, 0.34)' : 'rgba(207, 181, 59, 0.32)';
+    const tableBg = palette.isLight ? 'rgba(255, 252, 245, 0.82)' : 'rgba(26, 25, 22, 0.72)';
+    const tableStripeBg = palette.isLight ? 'rgba(138, 99, 18, 0.04)' : 'rgba(255, 255, 255, 0.028)';
+    const baihuaBar = palette.isLight ? 'rgba(168, 119, 24, 0.72)' : 'rgba(207, 181, 59, 0.56)';
+    const baihuaBg = palette.isLight ? 'rgba(243, 234, 214, 0.52)' : 'rgba(255, 255, 255, 0.036)';
+    const baihuaTagBg = palette.isLight ? 'rgba(255, 251, 243, 0.88)' : 'rgba(207, 181, 59, 0.09)';
+    const baihuaTagBorder = palette.isLight ? 'rgba(138, 99, 18, 0.28)' : 'rgba(207, 181, 59, 0.30)';
+    const baihuaInk = palette.isLight ? '#5a4d3c' : '#C2BCB0';
+    const bodyInk = palette.isLight ? '#3a3127' : '#E6E0D2';
+
+    return StyleSheet.create({
     container: { flex: 1, backgroundColor: 'transparent' },
     flex: { flex: 1 },
     pressed: { opacity: 0.7 },
@@ -344,7 +602,40 @@ const makeStyles = (palette: ResultPalette) => StyleSheet.create({
     ornament: { width: 160, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, marginBottom: 20 },
     ornamentLine: { flex: 1, height: 1, backgroundColor: palette.rule },
     ornamentDiamond: { width: 6, height: 6, backgroundColor: palette.vermilion, transform: [{ rotate: '45deg' }] },
-    paragraph: { marginBottom: 16, fontFamily: SERIF, letterSpacing: 0.5, color: palette.isLight ? '#3a3127' : '#E6E0D2', textAlign: 'justify' },
+    paragraph: { marginBottom: 16, fontFamily: SERIF, letterSpacing: 0.5, color: bodyInk, textAlign: 'justify' },
+    subheadingRow: { marginTop: 20, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 9 },
+    subheadingFirst: { marginTop: 4 },
+    subheadingBar: { width: 3, height: 15, borderRadius: 1.5, backgroundColor: palette.isLight ? palette.vermilion : palette.gold },
+    subheadingText: { flex: 1, fontFamily: SERIF, fontWeight: '700', letterSpacing: 1.2, color: palette.heading },
+    baihuaBox: {
+        marginTop: 2, marginBottom: 18, paddingLeft: 13, paddingRight: 12, paddingVertical: 10,
+        borderLeftWidth: 2.5, borderLeftColor: baihuaBar,
+        borderTopRightRadius: 8, borderBottomRightRadius: 8,
+        backgroundColor: baihuaBg,
+    },
+    baihuaTag: {
+        alignSelf: 'flex-start', marginBottom: 6, paddingHorizontal: 6, paddingVertical: 1,
+        borderRadius: 3, borderWidth: 1, borderColor: baihuaTagBorder, backgroundColor: baihuaTagBg,
+    },
+    baihuaTagText: { fontFamily: SERIF, fontSize: 11, lineHeight: 15, fontWeight: '600', letterSpacing: 2, color: goldAccent },
+    baihuaText: { fontFamily: SERIF, letterSpacing: 0.35, color: baihuaInk, textAlign: 'justify' },
+    baihuaTextGap: { marginBottom: 8 },
+    tableCard: {
+        marginTop: 4, marginBottom: 18, borderRadius: 6, overflow: 'hidden',
+        borderWidth: 1, borderColor: tableBorder, backgroundColor: tableBg,
+    },
+    tableScrollContent: { flexGrow: 1 },
+    tableInner: { minWidth: '100%' },
+    tableRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: tableGrid },
+    tableRowLast: { borderBottomWidth: 0 },
+    tableHeadRow: { backgroundColor: tableHeadBg, borderBottomColor: tableHeadRule },
+    tableStripeRow: { backgroundColor: tableStripeBg },
+    tableCell: { paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center' },
+    tableCellBorder: { borderLeftWidth: 1, borderLeftColor: tableGrid },
+    tableHeadText: { fontFamily: SERIF, fontWeight: '700', letterSpacing: 0.5, color: palette.heading },
+    tableCellText: { fontFamily: SERIF, letterSpacing: 0.3, color: bodyInk },
+    tableCellLead: { fontWeight: '600', color: palette.heading },
+    tableCellCenter: { textAlign: 'center' },
     pager: {
         flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8, paddingHorizontal: 12,
         backgroundColor: palette.card, borderTopWidth: 1, borderTopColor: palette.hairline,
@@ -375,4 +666,5 @@ const makeStyles = (palette: ResultPalette) => StyleSheet.create({
     tocTag: { paddingHorizontal: 5, borderRadius: 4, backgroundColor: palette.goldSoft },
     tocTagText: { fontSize: 10.5, lineHeight: 15, color: palette.gold },
     tocChars: { marginLeft: 'auto', fontSize: 11.5, color: palette.muted, fontVariant: ['tabular-nums'] },
-});
+    });
+};

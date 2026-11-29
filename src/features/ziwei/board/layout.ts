@@ -1,4 +1,19 @@
-import type { ZiweiWorkbenchLayout } from '../types';
+import type { ZiweiBranchSlotIndex, ZiweiWorkbenchLayout } from '../types';
+
+export const ZIWEI_BOARD_SLOTS = [
+    { branchSlotIndex: 5 as ZiweiBranchSlotIndex, row: 0, col: 0 },
+    { branchSlotIndex: 6 as ZiweiBranchSlotIndex, row: 0, col: 1 },
+    { branchSlotIndex: 7 as ZiweiBranchSlotIndex, row: 0, col: 2 },
+    { branchSlotIndex: 8 as ZiweiBranchSlotIndex, row: 0, col: 3 },
+    { branchSlotIndex: 4 as ZiweiBranchSlotIndex, row: 1, col: 0 },
+    { branchSlotIndex: 9 as ZiweiBranchSlotIndex, row: 1, col: 3 },
+    { branchSlotIndex: 3 as ZiweiBranchSlotIndex, row: 2, col: 0 },
+    { branchSlotIndex: 10 as ZiweiBranchSlotIndex, row: 2, col: 3 },
+    { branchSlotIndex: 2 as ZiweiBranchSlotIndex, row: 3, col: 0 },
+    { branchSlotIndex: 1 as ZiweiBranchSlotIndex, row: 3, col: 1 },
+    { branchSlotIndex: 0 as ZiweiBranchSlotIndex, row: 3, col: 2 },
+    { branchSlotIndex: 11 as ZiweiBranchSlotIndex, row: 3, col: 3 },
+] as const;
 
 /**
  * 一屏工作台的尺寸规则（与设计稿「适配规则」一致）：

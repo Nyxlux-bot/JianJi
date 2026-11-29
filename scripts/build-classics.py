@@ -2,9 +2,10 @@
 """
 书阁典籍构建：从公开底本拉取原文，清理、分篇，写入 src/data/classics/。
 
-底本只有两处，每部书的出处都写进 index.json 的 source：
+底本来源三处，每部书的出处都写进 index.json 的 source：
   - 殆知阁古代文献 https://github.com/garychowcmu/daizhigev20 （简体）
   - 维基文库 https://zh.wikisource.org （PD-old，繁体，经 OpenCC 转简体，记下修订号）
+  - 本地精校典籍 scripts/classics-local/<id>.json（保留原文、白话导读与表格）
 命理旧有四部（子平真诠、滴天髓阐微、渊海子平、命理探源）沿用原书阁的数据，存在 scripts/classics-legacy。
 
 只做这些处理，不增删正文：去掉四库提要、版式行、目录与重复的面包屑标题；
@@ -28,6 +29,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'src', 'data', 'classics')
 LEGACY = os.path.join(ROOT, 'scripts', 'classics-legacy')
+LOCAL = os.path.join(ROOT, 'scripts', 'classics-local')
 DZG = 'https://raw.githubusercontent.com/garychowcmu/daizhigev20/master/'
 WIKI_API = 'https://zh.wikisource.org/w/api.php'
 UA = {'User-Agent': 'JianJi-classics/1.0 (build-classics.py)'}
@@ -113,6 +115,10 @@ BOOKS = [
          head=r'^(叙|[^\s，。；：！？、造]{2,16}(说|说类|格|论|赋|歌)(附\S{1,10})?)$', merge_small=300),
     dict(id='ziweidoushuquanshu', title='紫微斗数全书', author='陈抟', dynasty='旧题宋', art='ming',
          src=('wiki', '紫微斗數全書'), vol_level=2, head_level=3, merge_small=200, keep='乾'),
+    dict(id='ziweidoushu', title='道藏紫微斗数三卷', author='佚名', dynasty='宋元', art='ming',
+         src=('local', 'ziweidoushu'),
+         source_meta={'kind': '正统道藏本', 'ref': ['道藏紫微斗数三卷·简体横排阅读版（校订含目录）.pdf']},
+         note='简体横排校订本，附白话导读、对照表与环形星图'),
 
     # —— 相：上层人相，下层冰鉴与地相 ——
     dict(id='taiqingshenjian', title='太清神鉴', author='王朴', dynasty='五代', art='xiang',
@@ -172,6 +178,18 @@ BOOKS = [
          src=('dzg', '易藏/术数/增删卜易.txt'), drop=r'^增删卜易 .*$|^(占卦时|共摇六次|初学点卦时).*$', fix_qian=True, skip=(r'^目 *录$', r'^增删卜易卷之一$'),
          note='底本为今人整理本，个别断语夹有白话转述',
          vol=r'^(增删卜易)?卷之\S+$', head=r'^增删卜易序$|^\S{1,24}(章|图)第\S+$'),
+    # 占验各章里反复出现的「论值符」「静应」等小标题、九星逐时克应留在正文，不单独成篇；
+    # 底本把卦名「乾」简作「干」，只在宫名、卦位语境里改回，天干的「干」不动
+    dict(id='qimendunjiamijidaquan', title='奇门遁甲秘笈大全', author='刘基', dynasty='旧题明', art='bu',
+         src=('dzg', '易藏/术数/奇门遁甲秘笈大全.txt'), drop=r'^奇门遁甲$',
+         note='旧题刘基撰，实为明清坊间汇编；底本的「乾」多简作「干」，按宫名卦位改回，个别处或有遗漏',
+         line_sub=[(r'(?<![天十甲乙丙丁戊己庚辛壬癸日月年时支岁伏飞一二若])干(?=宫|卦|六|兑|金|为天|三连|纳甲|中有亥|，奇顺)|^干(?=，金)'
+                    r'|(?<=[坤兑艮巽震坎离])干|(?<=[坤兑艮巽震坎离]、)干|(?<=[到属落临])干(?=[有名，。、请])'
+                    r'|(?<=墓于)干|(?<=西北)干|(?<=乙庚)干(?=，)|(?<=[以于])干(?=、)', '乾')],
+         vol=r'^卷[一二三四五六七八九十]+$',
+         head=r'^(?!(又?论(值符|直使|值使|干支|十干|九星|九宫|门户|三甲|吉凶格?|门户三甲)|值符|值使|十干|九星|九宫|门户|三甲|静应|动应|又断|又诀|大明洪武\S*)$)'
+              rf'(?!\S+星值\S时$)([^{PUNCT}\s○●←→“”]{{2,16}}|驿马、劫煞)$',
+         merge_small=200),
 ]
 
 
@@ -284,7 +302,7 @@ def clean(line):
     return line
 
 
-def load_source(cfg, cache, t2s):
+def load_source(cfg, cache, get_t2s):
     kind = cfg['src'][0]
     if kind == 'dzg':
         paths = cfg['src'][1] if isinstance(cfg['src'][1], list) else [cfg['src'][1]]
@@ -293,6 +311,7 @@ def load_source(cfg, cache, t2s):
             text = fetch(DZG + urllib.parse.quote(p), os.path.join(cache, 'dzg', p.replace('/', '__')))
             lines += text.split('\n')
         return lines, {'kind': '殆知阁', 'ref': paths, 'url': 'https://github.com/garychowcmu/daizhigev20'}
+    t2s = get_t2s()
     # 一部书可由几页拼成：(主页, 子页前缀, 分部名)；子页前缀为空时用主页名
     parts = cfg['src'][1] if isinstance(cfg['src'][1], list) else [(cfg['src'][1], None, None)]
     revs, lines = {}, []
@@ -564,16 +583,111 @@ def legacy_book(book_id):
     return chapters
 
 
+def is_pipe_row(p):
+    return len(p) >= 3 and p.startswith('|') and p.endswith('|')
+
+
+def is_subheading(p):
+    return p != '【白话】' and bool(re.fullmatch(r'【[^】]{1,36}】', p))
+
+
+def split_local_paragraphs(paras, max_chars=MAX_CHAPTER):
+    """按 MAX_CHAPTER 拆分过长篇章：绝不拆散连续 | ... | 表格行，不留孤立小标题在拆分页尾。"""
+    if sum(len(p) for p in paras) <= max_chars:
+        return [paras]
+    # 先把连续表格行聚合成原子块
+    blocks = []
+    i = 0
+    while i < len(paras):
+        if is_pipe_row(paras[i]):
+            j = i + 1
+            while j < len(paras) and is_pipe_row(paras[j]):
+                j += 1
+            blocks.append(paras[i:j])
+            i = j
+        else:
+            blocks.append([paras[i]])
+            i += 1
+    parts, buf, size = [], [], 0
+    for block in blocks:
+        block_size = sum(len(p) for p in block)
+        if buf and size + block_size > max_chars:
+            # 避免把小标题孤零零留在上一拆分页末尾
+            carry = []
+            while len(buf) > 1 and is_subheading(buf[-1]):
+                carry.insert(0, buf.pop())
+            parts.append(buf)
+            buf = carry
+            size = sum(len(p) for p in buf)
+        buf.extend(block)
+        size += block_size
+    if buf:
+        parts.append(buf)
+    return parts
+
+
+def local_book(cfg):
+    """本地精校典籍：读取 scripts/classics-local/<id>.json，完整保留正文、【白话】与 |...| 表格。"""
+    local_name = cfg['src'][1]
+    path = os.path.join(LOCAL, local_name + '.json')
+    with open(path, encoding='utf-8') as f:
+        data = json.load(f)
+    raw_chapters = data.get('chapters', [])
+    assert raw_chapters, f'{path} 中 chapters 为空'
+    out = []
+    for ch in raw_chapters:
+        title = ch['title'].replace('\ufeff', '').strip()
+        volume = (ch.get('volume') or '').replace('\ufeff', '').strip()
+        raw_paras = ch.get('paragraphs') if 'paragraphs' in ch else ch.get('paras', [])
+        paras = []
+        diagrams = ch.get('diagrams', {})
+        diagram_refs = {}
+        for raw_p in raw_paras:
+            if '\n' in raw_p:
+                raise ValueError(f"{path} 章节「{title}」存在含换行符的段落：{raw_p[:40]!r}")
+            p = raw_p.replace('\ufeff', '').strip()
+            if p.startswith('!['):
+                figure = re.fullmatch(r'!\[[^\]]+\]\(([a-z0-9-]+)\)', p)
+                if not figure or figure[1] not in diagrams:
+                    raise ValueError(f'{path} 章节「{title}」缺少图盘数据：{p}')
+                diagram_refs[p] = figure[1]
+            if p:
+                paras.append(p)
+        if set(diagram_refs.values()) != set(diagrams):
+            raise ValueError(f'{path} 章节「{title}」有未引用的图盘')
+        if not paras:
+            continue
+        chunks = split_local_paragraphs(paras, cfg.get('max_chapter', MAX_CHAPTER))
+        for idx, part in enumerate(chunks):
+            part_title = title if len(chunks) == 1 else f"{title}（{cn_num(idx + 1)}）"
+            chapter = {'title': part_title, 'volume': volume, 'paras': part}
+            refs = [diagram_refs[p] for p in part if p in diagram_refs]
+            if refs:
+                chapter['diagrams'] = {key: diagrams[key] for key in refs}
+            out.append(chapter)
+    for i, c in enumerate(out):
+        c['id'] = f"{cfg['id']}-{i + 1:03d}"
+    source = cfg.get('source_meta') or {'kind': '本地底本', 'ref': ['scripts/classics-local/' + local_name + '.json']}
+    return out, source
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cache', default=os.path.join(tempfile.gettempdir(), 'jianji-classics'))
     ap.add_argument('--only', help='只构建这些 id，逗号分隔，用于调试')
     args = ap.parse_args()
-    try:
-        from opencc import OpenCC
-    except ImportError:
-        sys.exit('缺少 OpenCC：pip install opencc-python-reimplemented')
-    t2s = OpenCC('t2s').convert
+    t2s_fn = None
+
+    def get_t2s():
+        nonlocal t2s_fn
+        if t2s_fn is None:
+            try:
+                from opencc import OpenCC
+            except ImportError:
+                sys.exit('缺少 OpenCC：pip install opencc-python-reimplemented')
+            t2s_fn = OpenCC('t2s').convert
+        return t2s_fn
+
     os.makedirs(os.path.join(OUT, 'books'), exist_ok=True)
     index = []
     only = set(args.only.split(',')) if args.only else None
@@ -590,14 +704,17 @@ def main():
         if cfg['src'][0] == 'legacy':
             chapters = legacy_book(cfg['id'])
             source = {'kind': '原书阁数据', 'ref': ['scripts/classics-legacy/' + cfg['id'] + '.json']}
+        elif cfg['src'][0] == 'local':
+            chapters, source = local_book(cfg)
         else:
-            lines, source = load_source(cfg, args.cache, t2s)
+            lines, source = load_source(cfg, args.cache, get_t2s)
             if cfg.get('pre'):
                 lines = {'huangjince': huangjince, 'jiaoshi': jiaoshi}[cfg['pre']](lines)
             chapters = finalize(cfg, parse(cfg, lines))
             for i, c in enumerate(chapters):
                 c['id'] = f"{cfg['id']}-{i + 1:03d}"
-        body = [{'id': c['id'], 'title': c['title'], **({'volume': c['volume']} if c['volume'] else {}), 'text': '\n'.join(c['paras'])} for c in chapters]
+        body = [{'id': c['id'], 'title': c['title'], **({'volume': c['volume']} if c['volume'] else {}),
+                 'text': '\n'.join(c['paras']), **({'diagrams': c['diagrams']} if 'diagrams' in c else {})} for c in chapters]
         assert body, cfg['id'] + ' 没有切出任何篇'
         with open(os.path.join(OUT, 'books', cfg['id'] + '.book'), 'w', encoding='utf-8') as f:
             json.dump({'id': cfg['id'], 'chapters': body}, f, ensure_ascii=False, separators=(',', ':'))
