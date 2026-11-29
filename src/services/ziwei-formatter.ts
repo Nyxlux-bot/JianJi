@@ -9,6 +9,6 @@ import {
 
 export function formatZiweiToText(record: ZiweiRecordResult, runtimeContext?: ZiweiFormatterContext): string {
     return formatZiweiToFullText(record, runtimeContext, {
-        enhancedEvidence: isZiweiContextSnapshotCurrent(record.aiContextSnapshot),
+        enhancedEvidence: isZiweiContextSnapshotCurrent(record.aiContextSnapshot, record.config.algorithm),
     });
 }

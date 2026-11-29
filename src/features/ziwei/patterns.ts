@@ -542,6 +542,15 @@ export function detectZiweiPatterns(palaces: ZiweiPalaceAnalysisView[]): ZiweiPa
     return hits.sort((a, b) => BASIS_ORDER[a.basis] - BASIS_ORDER[b.basis] || TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 }
 
+/** 规则目录（不含判定），供术语词典按 key 建条、校验脚本核对；名字随盘变的只有七杀朝斗（子午宫为仰斗），取朝斗 */
+export const ZIWEI_PATTERN_CATALOG = RULES.map(({ key, name, tone, basis, source }) => ({
+    key,
+    name: typeof name === 'string' ? name : '七杀朝斗',
+    tone,
+    basis,
+    source,
+}));
+
 export const ZIWEI_PATTERN_TONE_LABEL: Record<ZiweiPatternTone, string> = { good: '吉', mixed: '中', bad: '凶' };
 export const ZIWEI_PATTERN_BASIS_LABEL: Record<ZiweiPatternBasis, string> = {
     note: '原注',

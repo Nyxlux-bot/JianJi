@@ -1153,7 +1153,7 @@ function normalizeZiweiDigestState(digest?: ZiweiAIConversationDigest | null): Z
 }
 
 function shouldUseEnhancedZiweiEvidence(result: ZiweiRecordResult): boolean {
-    return isZiweiContextSnapshotCurrent(result.aiContextSnapshot);
+    return isZiweiContextSnapshotCurrent(result.aiContextSnapshot, result.config.algorithm);
 }
 
 function buildZiweiSystemBundle(

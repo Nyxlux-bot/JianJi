@@ -1,6 +1,7 @@
 import React, { memo, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import type {
+    ZiweiAlgorithm,
     ZiweiDynamicHoroscopeResult,
     ZiweiDynamicScope,
     ZiweiMutagen,
@@ -17,6 +18,8 @@ import {
     type ZiweiView,
 } from '../scope-layer';
 import { ganzhiColor, type ZiweiPalette } from './palette';
+import { TermInline, TermPress } from '../../../components/TermDetailModal';
+import { resolveZiweiFlowStar, resolveZiweiTerm, ZIWEI_GOD_CATEGORY, type GlossaryEntry } from '../../../core/glossary';
 
 const SCOPE_ROWS: Array<{ scope: ZiweiDynamicScope; label: string; prefix: string }> = [
     { scope: 'decadal', label: '大限', prefix: '限' },
@@ -30,6 +33,7 @@ export function makeDetailStyles(palette: ZiweiPalette) {
         section: { paddingHorizontal: 16, paddingTop: 16 },
         sectionRule: { marginTop: 14, borderTopWidth: 1, borderTopColor: palette.hairline },
         sectionTitle: { ...base, fontSize: 12, lineHeight: 16, color: palette.muted },
+        termStart: { alignSelf: 'flex-start' },
         tagRow: { flexDirection: 'row', gap: 6, marginBottom: 2 },
         tag: { paddingHorizontal: 6, borderRadius: 4, backgroundColor: palette.chipBg },
         tagText: { ...base, fontSize: 11, lineHeight: 16, color: palette.chipInk },
@@ -117,10 +121,33 @@ export function GanzhiSpan({ text, palette, style }: { text: string; palette: Zi
     );
 }
 
-function Section({ title, first, styles, children }: { title: string; first?: boolean; styles: ZiweiDetailStyles; children: React.ReactNode }) {
+/** 运限流曜一行：每颗都能点，落到同名本星的精解（流羊即擎羊、运鸾即红鸾） */
+export function FlowStars({ names, style }: { names: string[]; style: StyleProp<TextStyle> }) {
+    return (
+        <Text style={style} numberOfLines={1}>
+            {names.map((name, order) => {
+                const hit = resolveZiweiFlowStar(name);
+                return (
+                    <React.Fragment key={name}>
+                        {order > 0 ? ' ' : ''}
+                        <TermInline entry={hit?.entry} context={hit?.context}>{name}</TermInline>
+                    </React.Fragment>
+                );
+            })}
+        </Text>
+    );
+}
+
+/** 宫位上长生、博士、岁前、将前四套十二神的值，按所在那一套查词条 */
+export function godEntry(label: string, value: string): GlossaryEntry | null {
+    const category = ZIWEI_GOD_CATEGORY[label as keyof typeof ZIWEI_GOD_CATEGORY];
+    return category && value ? resolveZiweiTerm(value, category) : null;
+}
+
+function Section({ title, first, term, styles, children }: { title: string; first?: boolean; term?: GlossaryEntry | null; styles: ZiweiDetailStyles; children: React.ReactNode }) {
     return (
         <View style={[styles.section, !first && styles.sectionRule]}>
-            <Text style={styles.sectionTitle}>{title}</Text>
+            {term ? <TermPress entry={term} style={styles.termStart}><Text style={styles.sectionTitle}>{title}</Text></TermPress> : <Text style={styles.sectionTitle}>{title}</Text>}
             {children}
         </View>
     );
@@ -139,6 +166,7 @@ export interface ZiweiPalaceDetailProps {
     onSelectStar: (name: string | null) => void;
     palette: ZiweiPalette;
     styles: ZiweiDetailStyles;
+    algorithm: ZiweiAlgorithm;
 }
 
 function ZiweiPalaceDetailBase({
@@ -153,6 +181,7 @@ function ZiweiPalaceDetailBase({
     onSelectStar,
     palette,
     styles,
+    algorithm,
 }: ZiweiPalaceDetailProps) {
     // 本地选中的星跟着宫位走：换宫后自动清空，不需要重新挂载整页详情
     const [localStar, setLocalStar] = useState<{ palace: string; star: string | null }>({ palace: '', star: null });
@@ -160,7 +189,7 @@ function ZiweiPalaceDetailBase({
     const scopeMutagens = useMemo(() => parseMutKey(mutKey), [mutKey]);
     const byName = useMemo(() => Object.fromEntries(palaces.map((item) => [item.name, item])), [palaces]);
     const insight = focusedStar && starByName ? starByName[focusedStar] : null;
-    const stemStars = useMemo(() => stemMutagenStars(palace.heavenlyStem), [palace.heavenlyStem]);
+    const stemStars = useMemo(() => stemMutagenStars(palace.heavenlyStem, algorithm), [palace.heavenlyStem, algorithm]);
 
     const toggleStar = (name: string) => {
         const next = focusedStar === name ? null : name;
@@ -183,7 +212,9 @@ function ZiweiPalaceDetailBase({
                 {tags.length ? (
                     <View style={[styles.tagRow, { marginTop: 6 }]}>
                         {tags.map((tag) => (
-                            <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag}</Text></View>
+                            <TermPress key={tag} entry={tag === '空宫' ? null : resolveZiweiTerm(tag, 'ziwei-palace')} context={`${palace.name} ${palace.heavenlyStem}${palace.earthlyBranch}`}>
+                                <View style={styles.tag}><Text style={styles.tagText}>{tag}</Text></View>
+                            </TermPress>
                         ))}
                     </View>
                 ) : null}
@@ -207,7 +238,9 @@ function ZiweiPalaceDetailBase({
                 {palace.adjectiveStars.length ? (
                     <View style={styles.adjWrap}>
                         {palace.adjectiveStars.map((star) => (
-                            <View key={star.name} style={styles.adj}><Text style={styles.adjText}>{star.name}</Text></View>
+                            <TermPress key={star.name} entry={resolveZiweiTerm(star.name, 'ziwei-adjective')} context={`${palace.name} ${palace.heavenlyStem}${palace.earthlyBranch}`}>
+                                <View style={styles.adj}><Text style={styles.adjText}>{star.name}</Text></View>
+                            </TermPress>
                         ))}
                     </View>
                 ) : null}
@@ -220,7 +253,7 @@ function ZiweiPalaceDetailBase({
                 ) : null}
             </Section>
 
-            <Section title="三方四正" styles={styles}>
+            <Section title="三方四正" term={resolveZiweiTerm('三方四正', 'ziwei-basic')} styles={styles}>
                 <View style={styles.triGrid}>
                     {roles.map(([role, name], order) => {
                         const target = byName[name];
@@ -257,16 +290,20 @@ function ZiweiPalaceDetailBase({
                 </View>
             </Section>
 
-            <Section title={`宫干飞化 · ${palace.heavenlyStem}干`} styles={styles}>
+            <Section title={`宫干飞化 · ${palace.heavenlyStem}干`} term={resolveZiweiTerm('宫干飞化', 'ziwei-basic')} styles={styles}>
                 <View style={styles.flyGrid}>
                     {palace.flight.destinations.map((destination, order) => (
                         <View key={destination.mutagen} style={styles.flyItem}>
-                            <Chip mutagen={destination.mutagen} filled={false} palette={palette} styles={styles} />
+                            <TermPress entry={resolveZiweiTerm(`化${destination.mutagen}`, 'ziwei-mutagen')} context={`${palace.heavenlyStem}干${stemStars[order] || ''}化${destination.mutagen} · 入${destination.palaceName || '无'}`}>
+                                <Chip mutagen={destination.mutagen} filled={false} palette={palette} styles={styles} />
+                            </TermPress>
                             <Text style={styles.flyStar}>{stemStars[order] || ''}</Text>
                             <Text style={styles.flyArrow}>→</Text>
                             <Text style={styles.flyDest}>{destination.palaceName || '无'}</Text>
                             {destination.isSelf ? (
-                                <View style={styles.selfTag}><Text style={styles.selfTagText}>自化</Text></View>
+                                <TermPress entry={resolveZiweiTerm('自化', 'ziwei-basic')} context={`${palace.name}${palace.heavenlyStem}干自化${destination.mutagen}`}>
+                                    <View style={styles.selfTag}><Text style={styles.selfTagText}>自化</Text></View>
+                                </TermPress>
                             ) : null}
                         </View>
                     ))}
@@ -278,7 +315,7 @@ function ZiweiPalaceDetailBase({
                     {SCOPE_ROWS.map(({ scope, label, prefix }) => {
                         const snapshot = dynamic.runtimeSnapshot.scopes[scope];
                         const role = snapshot.palaceNames[palace.palaceIndex] || '';
-                        const flows = (snapshot.starNamesByPalaceIndex[palace.palaceIndex] || []).join(' ');
+                        const flows = snapshot.starNamesByPalaceIndex[palace.palaceIndex] || [];
                         const decadal = scope === 'decadal'
                             ? palaces[dynamic.horoscopeNow.decadal.index]?.decadalRange.replace(/[^\d–-]/g, '').replace('-', '–')
                             : '';
@@ -292,9 +329,11 @@ function ZiweiPalaceDetailBase({
                             <View key={scope} style={[styles.scopeRow, on && styles.scopeRowOn]}>
                                 <Text style={[styles.scopeLabel, on && styles.scopeLabelOn]} numberOfLines={1}>{`${label} ${when}`}</Text>
                                 {role ? (
-                                    <View style={styles.scopeTag}><Text style={styles.scopeTagText}>{`${prefix}${palaceShortLabel(role)}`}</Text></View>
+                                    <TermPress entry={resolveZiweiTerm(role, 'ziwei-palace')} context={`${label}的${role}宫落在${palace.name}`}>
+                                        <View style={styles.scopeTag}><Text style={styles.scopeTagText}>{`${prefix}${palaceShortLabel(role)}`}</Text></View>
+                                    </TermPress>
                                 ) : null}
-                                <Text style={styles.scopeStars} numberOfLines={1}>{flows}</Text>
+                                <FlowStars names={flows} style={styles.scopeStars} />
                             </View>
                         );
                     })}
@@ -311,7 +350,9 @@ function ZiweiPalaceDetailBase({
                     ].map(([label, value]) => (
                         <View key={label} style={styles.god}>
                             <Text style={styles.godLabel}>{label}</Text>
-                            <Text style={styles.godValue}>{value || '—'}</Text>
+                            <TermPress entry={godEntry(label, value)} context={`${palace.name} ${palace.heavenlyStem}${palace.earthlyBranch} · ${label}十二神`}>
+                                <Text style={styles.godValue}>{value || '—'}</Text>
+                            </TermPress>
                         </View>
                     ))}
                 </View>

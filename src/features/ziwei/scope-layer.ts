@@ -11,6 +11,7 @@ import { kot, t } from 'iztro/lib/i18n';
 import { getMutagensByHeavenlyStem } from 'iztro/lib/utils';
 import { getCachedLunarDate } from './horoscope-fast';
 import type {
+    ZiweiAlgorithm,
     ZiweiDynamicHoroscopeResult,
     ZiweiDynamicScope,
     ZiweiMutagen,
@@ -80,8 +81,22 @@ export function zh(value: string, kind?: string): string {
     return result;
 }
 
-/** 天干四化：按 [禄, 权, 科, 忌] 给出星名，随当前算法配置（中州派与通行派个别天干不同） */
-export function stemMutagenStars(stem: string): string[] {
+/**
+ * 中州派与通行表不同的三干四化（禄权科忌），出自王亭之讲义安四化诀「戊贪阴阳机、庚阳武府同、壬梁紫府武」。
+ * 排盘时传给 iztro 的 config.mutagens，盘外查宫干四化也走这里。
+ */
+export const ZIWEI_ZHONGZHOU_MUTAGENS: Readonly<Record<string, readonly string[]>> = {
+    戊: ['贪狼', '太阴', '太阳', '天机'],
+    庚: ['太阳', '武曲', '天府', '天同'],
+    壬: ['天梁', '紫微', '天府', '武曲'],
+};
+
+/** 天干四化：按 [禄, 权, 科, 忌] 给出星名。盘外调用拿不到命盘配置，流派要显式传 */
+export function stemMutagenStars(stem: string, algorithm: ZiweiAlgorithm): string[] {
+    const zhongzhou = algorithm === 'zhongzhou' ? ZIWEI_ZHONGZHOU_MUTAGENS[zh(stem, 'Heavenly')] : undefined;
+    if (zhongzhou) {
+        return [...zhongzhou];
+    }
     try {
         return (getMutagensByHeavenlyStem(kot(stem, 'Heavenly') as never) as string[]).map((name) => zh(name));
     } catch {

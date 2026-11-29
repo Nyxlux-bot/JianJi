@@ -1,4 +1,5 @@
 import '../../polyfills/intl';
+import { ZIWEI_BOARD_SLOTS } from './board/layout';
 import { star } from 'iztro';
 import { getHeavenlyStemAndEarthlyBranchBySolarDate } from 'lunar-lite';
 import type { IFunctionalAstrolabe } from 'iztro/lib/astro/FunctionalAstrolabe';
@@ -71,21 +72,6 @@ const EARTHLY_BRANCH_TO_SLOT: Record<string, ZiweiBranchSlotIndex> = {
     戌: 10,
     亥: 11,
 };
-
-const SLOT_ORDER = [
-    { branchSlotIndex: 5 as ZiweiBranchSlotIndex, row: 0, col: 0 },
-    { branchSlotIndex: 6 as ZiweiBranchSlotIndex, row: 0, col: 1 },
-    { branchSlotIndex: 7 as ZiweiBranchSlotIndex, row: 0, col: 2 },
-    { branchSlotIndex: 8 as ZiweiBranchSlotIndex, row: 0, col: 3 },
-    { branchSlotIndex: 4 as ZiweiBranchSlotIndex, row: 1, col: 0 },
-    { branchSlotIndex: 9 as ZiweiBranchSlotIndex, row: 1, col: 3 },
-    { branchSlotIndex: 3 as ZiweiBranchSlotIndex, row: 2, col: 0 },
-    { branchSlotIndex: 10 as ZiweiBranchSlotIndex, row: 2, col: 3 },
-    { branchSlotIndex: 2 as ZiweiBranchSlotIndex, row: 3, col: 0 },
-    { branchSlotIndex: 1 as ZiweiBranchSlotIndex, row: 3, col: 1 },
-    { branchSlotIndex: 0 as ZiweiBranchSlotIndex, row: 3, col: 2 },
-    { branchSlotIndex: 11 as ZiweiBranchSlotIndex, row: 3, col: 3 },
-] as const;
 
 const SCOPE_LABELS: Record<ZiweiActiveScope, string> = {
     decadal: '大限',
@@ -227,7 +213,7 @@ export function getZiweiBranchSlotIndex(earthlyBranch: string): ZiweiBranchSlotI
     return EARTHLY_BRANCH_TO_SLOT[earthlyBranch] as ZiweiBranchSlotIndex;
 }
 
-function buildBoardCell(astrolabe: IFunctionalAstrolabe, config: (typeof SLOT_ORDER)[number]) {
+function buildBoardCell(astrolabe: IFunctionalAstrolabe, config: (typeof ZIWEI_BOARD_SLOTS)[number]) {
     const palace = astrolabe.palaces.find((item) => getZiweiBranchSlotIndex(item.earthlyBranch) === config.branchSlotIndex);
     if (!palace) {
         throw new Error(`缺少地支槽位 ${config.branchSlotIndex} 对应的宫位`);
@@ -524,7 +510,7 @@ export function buildZiweiZoomMotion(
 }
 
 export function buildZiweiBoardLayout(astrolabe: IFunctionalAstrolabe): ZiweiBoardLayout {
-    const cells = SLOT_ORDER.map((item) => buildBoardCell(astrolabe, item));
+    const cells = ZIWEI_BOARD_SLOTS.map((item) => buildBoardCell(astrolabe, item));
 
     return {
         top: cells.filter((item) => item.row === 0),

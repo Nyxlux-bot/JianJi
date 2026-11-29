@@ -12,7 +12,7 @@ import DialogModal from './DialogModal';
 import PressableScale from './PressableScale';
 import { ChevronRightIcon, CloseIcon } from './Icons';
 import { getClassicBookMeta } from '../data/classics';
-import { BAZI_STRENGTH_GLOSSARY, SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone } from '../core/glossary';
+import { BAZI_STRENGTH_GLOSSARY, SEASON_ORDER, STAGE_ORDER, STAGE_RANK, type GlossaryClassicBookLink, type GlossaryEntry, type GlossaryItemTone, type GlossaryStrip } from '../core/glossary';
 import { toRgba } from '../theme/bazi-theme';
 import { buildResultPalette, type ResultPalette } from '../theme/result-palette';
 import { useTheme } from '../theme/ThemeContext';
@@ -37,7 +37,11 @@ export function useTermDetail(): TermDetailApi | null {
     return useContext(TermDetailContext);
 }
 
-export function TermDetailProvider({ children }: { children: React.ReactNode }) {
+export function TermDetailProvider({ children, onLeave }: {
+    children: React.ReactNode;
+    /** 翻原典要离开本页时调用：放在别的 Modal 里的 Provider 用它先收起外层 Modal，免得盖住书阁 */
+    onLeave?: () => void;
+}) {
     const { Colors } = useTheme();
     const palette = useMemo(() => buildResultPalette(Colors), [Colors]);
     const [state, setState] = useState<OpenState | null>(null);
@@ -51,6 +55,7 @@ export function TermDetailProvider({ children }: { children: React.ReactNode }) 
     const close = useCallback(() => setVisible(false), []);
     const openBook = useCallback((link: GlossaryClassicBookLink, quote: string | undefined, from: string) => {
         setVisible(false);
+        onLeave?.();
         clearTimeout(navigateTimer.current);
         navigateTimer.current = setTimeout(() => {
             router.push({
@@ -58,7 +63,7 @@ export function TermDetailProvider({ children }: { children: React.ReactNode }) 
                 params: { book: link.bookId, chapter: link.chapterId, preview: '1', from, ...(quote ? { q: quote } : {}) },
             });
         }, CLOSE_BEFORE_NAVIGATE_MS);
-    }, []);
+    }, [onLeave]);
 
     const api = useMemo(() => ({ open, palette }), [open, palette]);
     return (
@@ -221,6 +226,7 @@ function TermDetailModal({ state, visible, onClose, onOpenBook, palette }: {
                         {isStage ? <StageStrip current={entry.title} palette={palette} styles={styles} /> : null}
                         {entry.category === 'bazi-strength' ? <StrengthStrip current={entry.title} palette={palette} styles={styles} /> : null}
                         {entry.category === 'wuxing-season' ? <SeasonStrip current={entry.title} palette={palette} styles={styles} /> : null}
+                        {entry.strip ? <RankStrip strip={entry.strip} palette={palette} styles={styles} /> : null}
 
                         {entry.blocks.map((block) => (
                             <View key={block.heading} style={styles.section}>
@@ -383,6 +389,43 @@ const SeasonStrip: React.FC<{ current: string; palette: ResultPalette; styles: S
         </View>
     </View>
 );
+
+/** 十二格横带（紫微庙陷等）：高档金、中档灰、低档红，本盘一格加金边，与十二长生横带同一画法 */
+const RankStrip: React.FC<{ strip: GlossaryStrip; palette: ResultPalette; styles: Styles }> = ({ strip, palette, styles }) => {
+    const tone = {
+        high: [palette.gold, palette.goldSoft],
+        mid: [palette.muted, palette.chipBg],
+        low: [palette.negative, palette.negativeSoft],
+    } as const;
+    const chip = (cell: GlossaryStrip['cells'][number]) => {
+        const [color, background] = tone[cell.rank];
+        const on = cell.key === strip.current;
+        return (
+            <View key={cell.key} style={[styles.stageChip, { backgroundColor: background }, on && { borderColor: palette.gold }]}>
+                <Text style={[styles.stageText, { color }, on && styles.stageTextOn]}>{cell.key}{cell.value}</Text>
+            </View>
+        );
+    };
+    const half = Math.ceil(strip.cells.length / 2);
+    return (
+        <View style={styles.section}>
+            <SectionHeading text={strip.heading} styles={styles} />
+            <View style={styles.stageWrap}>
+                <View style={styles.stageRow}>{strip.cells.slice(0, half).map(chip)}</View>
+                <View style={styles.stageRow}>{strip.cells.slice(half).map(chip)}</View>
+                <View style={styles.legend}>
+                    {strip.legend.map((label, index) => (
+                        <View key={label} style={styles.legendItem}>
+                            <View style={[styles.legendDot, { backgroundColor: [palette.gold, palette.muted, palette.negative][index] }]} />
+                            <Text style={styles.legendText}>{label}</Text>
+                        </View>
+                    ))}
+                    {strip.note ? <Text style={[styles.legendText, styles.flex, { textAlign: 'right' }]}>{strip.note}</Text> : null}
+                </View>
+            </View>
+        </View>
+    );
+};
 
 const makeStyles = (palette: ResultPalette) => StyleSheet.create({
     flex: { flex: 1 },

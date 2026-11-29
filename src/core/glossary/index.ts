@@ -1,7 +1,8 @@
 /**
  * 术语精解统一入口
  * 汇总八字（十神、十二长生、纳音、神煞、日主、宫星、干支关系）、梅花（体用诀、三卦、八卦类象）、
- * 六爻（六亲、六神、世应动变伏神用神、状态标记、卦型、神煞）与两者共用的五行旺衰。
+ * 六爻（六亲、六神、世应动变伏神用神、状态标记、卦型、神煞）与两者共用的五行旺衰，
+ * 奇门（九星、八门、八神、奇仪、盘面标记、十干克应）、紫微（星曜、四化、十二宫、基础、格局）。
  * 原文、链接、覆盖率由 scripts/check-glossary.cjs 校验。
  * 纯数据与查询层，不依赖任何 UI 组件，供排盘弹窗与书阁速查共用。
  */
@@ -19,6 +20,19 @@ import { WUXING_SEASON_GLOSSARY } from './wuxing-season';
 import { LIUYAO_LIUQIN_GLOSSARY, LIUYAO_LIUSHEN_GLOSSARY, LIUYAO_YAO_GLOSSARY } from './liuyao-roles';
 import { LIUYAO_GUAXING_GLOSSARY, LIUYAO_STATUS_GLOSSARY } from './liuyao-marks';
 import { LIUYAO_SHENSHA_GLOSSARY } from './liuyao-shensha';
+import { QIMEN_GATE_GLOSSARY, QIMEN_SPIRIT_GLOSSARY, QIMEN_STAR_GLOSSARY, QIMEN_STEM_GLOSSARY } from './qimen-board';
+import { QIMEN_MARK_GLOSSARY } from './qimen-marks';
+import { QIMEN_PATTERN_GLOSSARY } from './qimen-pattern';
+import { ZIWEI_BASIC_GLOSSARY, ZIWEI_MUTAGEN_GLOSSARY, ZIWEI_PALACE_GLOSSARY, ZIWEI_STAR_GLOSSARY } from './ziwei-stars';
+import { ZIWEI_PATTERN_GLOSSARY } from './ziwei-pattern';
+import {
+    ZIWEI_ADJECTIVE_GLOSSARY,
+    ZIWEI_BOSHI_GLOSSARY,
+    ZIWEI_CHANGSHENG_GLOSSARY,
+    ZIWEI_FLOW_GLOSSARY,
+    ZIWEI_JIANGQIAN_GLOSSARY,
+    ZIWEI_SUIQIAN_GLOSSARY,
+} from './ziwei-minor';
 import type { GlossaryCategory, GlossaryEntry } from './types';
 
 export * from './types';
@@ -47,6 +61,22 @@ export {
     LIUYAO_STATUS_GLOSSARY,
     LIUYAO_GUAXING_GLOSSARY,
     LIUYAO_SHENSHA_GLOSSARY,
+    QIMEN_STAR_GLOSSARY,
+    QIMEN_GATE_GLOSSARY,
+    QIMEN_SPIRIT_GLOSSARY,
+    QIMEN_STEM_GLOSSARY,
+    QIMEN_MARK_GLOSSARY,
+    QIMEN_PATTERN_GLOSSARY,
+    ZIWEI_STAR_GLOSSARY,
+    ZIWEI_MUTAGEN_GLOSSARY,
+    ZIWEI_PALACE_GLOSSARY,
+    ZIWEI_BASIC_GLOSSARY,
+    ZIWEI_PATTERN_GLOSSARY,
+    ZIWEI_ADJECTIVE_GLOSSARY,
+    ZIWEI_CHANGSHENG_GLOSSARY,
+    ZIWEI_BOSHI_GLOSSARY,
+    ZIWEI_SUIQIAN_GLOSSARY,
+    ZIWEI_JIANGQIAN_GLOSSARY,
 };
 
 export const ALL_GLOSSARY_ENTRIES: GlossaryEntry[] = [
@@ -70,6 +100,23 @@ export const ALL_GLOSSARY_ENTRIES: GlossaryEntry[] = [
     ...LIUYAO_STATUS_GLOSSARY,
     ...LIUYAO_GUAXING_GLOSSARY,
     ...LIUYAO_SHENSHA_GLOSSARY,
+    ...QIMEN_STAR_GLOSSARY,
+    ...QIMEN_GATE_GLOSSARY,
+    ...QIMEN_SPIRIT_GLOSSARY,
+    ...QIMEN_STEM_GLOSSARY,
+    ...QIMEN_MARK_GLOSSARY,
+    ...QIMEN_PATTERN_GLOSSARY,
+    ...ZIWEI_STAR_GLOSSARY,
+    ...ZIWEI_MUTAGEN_GLOSSARY,
+    ...ZIWEI_PALACE_GLOSSARY,
+    ...ZIWEI_BASIC_GLOSSARY,
+    ZIWEI_FLOW_GLOSSARY,
+    ...ZIWEI_PATTERN_GLOSSARY,
+    ...ZIWEI_ADJECTIVE_GLOSSARY,
+    ...ZIWEI_CHANGSHENG_GLOSSARY,
+    ...ZIWEI_BOSHI_GLOSSARY,
+    ...ZIWEI_SUIQIAN_GLOSSARY,
+    ...ZIWEI_JIANGQIAN_GLOSSARY,
 ];
 
 const ENTRY_BY_ID = new Map<string, GlossaryEntry>();
@@ -214,4 +261,72 @@ export function resolveLiuyaoTerm(raw: string, category: LiuyaoTermCategory): Gl
 export function resolveMeihuaTerm(raw: string, category: MeihuaTermCategory): GlossaryEntry | null {
     const key = normalizeTerm(raw);
     return key ? ENTRY_BY_CATEGORY_TERM.get(`${category}:${key}`) ?? null : null;
+}
+
+/* ---------------- 奇门与紫微 ---------------- */
+
+export type QimenTermCategory = 'qimen-star' | 'qimen-gate' | 'qimen-spirit' | 'qimen-stem' | 'qimen-mark';
+export type ZiweiTermCategory =
+    | 'ziwei-star' | 'ziwei-adjective' | 'ziwei-mutagen' | 'ziwei-palace' | 'ziwei-pattern' | 'ziwei-basic'
+    | 'ziwei-changsheng' | 'ziwei-boshi' | 'ziwei-suiqian' | 'ziwei-jiangqian';
+
+/** 宫位上「长生 / 博士 / 岁前 / 将前」四套十二神对应的类目：小耗、病符、天德等名字跨套重名，只能按套找 */
+export const ZIWEI_GOD_CATEGORY: Record<'长生' | '博士' | '岁前' | '将前', ZiweiTermCategory> = {
+    长生: 'ziwei-changsheng',
+    博士: 'ziwei-boshi',
+    岁前: 'ziwei-suiqian',
+    将前: 'ziwei-jiangqian',
+};
+
+const FLOW_SCOPE: Record<string, string> = { 运: '大限', 流: '流年', 月: '流月', 日: '流日', 时: '流时' };
+const FLOW_STAR: Record<string, [string, ZiweiTermCategory]> = {
+    禄: ['禄存', 'ziwei-star'], 羊: ['擎羊', 'ziwei-star'], 陀: ['陀罗', 'ziwei-star'], 魁: ['天魁', 'ziwei-star'], 钺: ['天钺', 'ziwei-star'],
+    昌: ['文昌', 'ziwei-star'], 曲: ['文曲', 'ziwei-star'], 马: ['天马', 'ziwei-star'], 鸾: ['红鸾', 'ziwei-adjective'], 喜: ['天喜', 'ziwei-adjective'],
+};
+
+/**
+ * 运限流曜（「运禄」「流羊」「月鸾」……）落到同名本星的词条，并给出弹窗顶上的本盘位置；
+ * 流年的「年解」本身就是杂曜名。认不出的返回 null。
+ */
+export function resolveZiweiFlowStar(raw: string): { entry: GlossaryEntry; context: string } | null {
+    const name = normalizeTerm(raw);
+    const direct = ENTRY_BY_CATEGORY_TERM.get(`ziwei-adjective:${name}`);
+    if (direct) return { entry: direct, context: `${name} · 流年另起` };
+    const scope = FLOW_SCOPE[name[0]];
+    const star = FLOW_STAR[name.slice(1)];
+    if (!scope || !star || name.length !== 2) return null;
+    const entry = ENTRY_BY_CATEGORY_TERM.get(`${star[1]}:${star[0]}`);
+    return entry ? { entry, context: `${name} · ${scope}另起的${star[0]}` } : null;
+}
+
+/** 奇门盘面上的术语只在给定类目里找：「值符」既是八神也是标记，「白虎」「朱雀」和六爻六神重名 */
+export function resolveQimenTerm(raw: string, category: QimenTermCategory): GlossaryEntry | null {
+    const key = normalizeTerm(raw);
+    return key ? ENTRY_BY_CATEGORY_TERM.get(`${category}:${key}`) ?? null : null;
+}
+
+/**
+ * 十干克应按天地盘干取格；「十干克应 · 青龙合灵」这类注记标签不带干，要从宫里的干来取。
+ * 甲按本旬所遁之仪换算，与 features/qimen/patterns.ts 的 getQimenStemPattern 一致。
+ */
+export function resolveQimenPattern(heavenStem: string | null, earthStem: string, hiddenStem?: string): GlossaryEntry | null {
+    if (!heavenStem) return null;
+    const heaven = heavenStem === '甲' ? hiddenStem ?? '' : heavenStem;
+    const earth = earthStem === '甲' ? hiddenStem ?? '' : earthStem;
+    return ENTRY_BY_ID.get(`qimen-pattern:${heaven}${earth}`) ?? null;
+}
+
+/** 中州派盘多排的杂曜、改名的十二神，与通行盘里的同一颗星共用词条 */
+const ZHONGZHOU_SAME_STAR: Record<string, string> = {
+    'ziwei-adjective:龙德': 'ziwei-suiqian:龙德',
+    'ziwei-adjective:劫杀': 'ziwei-jiangqian:劫煞',
+    'ziwei-suiqian:岁破': 'ziwei-suiqian:大耗',
+};
+
+/** 紫微盘面上的术语，同样只在给定类目里找：「天空」在煞星类是地空的别名，在杂曜里另有其星 */
+export function resolveZiweiTerm(raw: string, category: ZiweiTermCategory): GlossaryEntry | null {
+    const key = normalizeTerm(raw);
+    if (!key) return null;
+    const lookup = `${category}:${key}`;
+    return ENTRY_BY_CATEGORY_TERM.get(lookup) ?? ENTRY_BY_CATEGORY_TERM.get(ZHONGZHOU_SAME_STAR[lookup]) ?? null;
 }

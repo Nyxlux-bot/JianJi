@@ -15,6 +15,7 @@ import {
 } from './runtime-meta';
 import { buildZiweiChartSnapshot } from './view-model';
 import type {
+    ZiweiAlgorithm,
     ZiweiChartSnapshotV1,
     ZiweiDynamicHoroscopeResult,
     ZiweiInputPayload,
@@ -26,6 +27,8 @@ export interface ZiweiRuleSignature {
     promptSeedVersion: number;
     iztroVersion: string;
     brightnessBaselineVersion: number;
+    /** 中州派按王亭之讲义改了戊庚壬三干四化；此前存的中州盘没有这一项，打开时按规则已变提示 */
+    mutagenTable?: 'zhongzhou-v1';
 }
 
 export interface ZiweiAIContextSnapshot {
@@ -81,33 +84,35 @@ export interface ZiweiRecordResult {
     chartSnapshot?: ZiweiChartSnapshotV1;
 }
 
-export function buildCurrentZiweiRuleSignature(): ZiweiRuleSignature {
+export function buildCurrentZiweiRuleSignature(algorithm: ZiweiAlgorithm): ZiweiRuleSignature {
     return {
         promptSeedVersion: ZIWEI_PROMPT_SEED_VERSION,
         iztroVersion: ZIWEI_IZTRO_VERSION,
         brightnessBaselineVersion: ZIWEI_BRIGHTNESS_BASELINE_VERSION,
+        ...(algorithm === 'zhongzhou' ? { mutagenTable: 'zhongzhou-v1' as const } : {}),
     };
 }
 
-export function isZiweiRuleSignatureCurrent(signature?: Partial<ZiweiRuleSignature> | null): boolean {
+export function isZiweiRuleSignatureCurrent(signature: Partial<ZiweiRuleSignature> | null | undefined, algorithm: ZiweiAlgorithm): boolean {
     if (!signature) {
         return false;
     }
 
-    const current = buildCurrentZiweiRuleSignature();
+    const current = buildCurrentZiweiRuleSignature(algorithm);
     return signature.promptSeedVersion === current.promptSeedVersion
         && signature.iztroVersion === current.iztroVersion
-        && signature.brightnessBaselineVersion === current.brightnessBaselineVersion;
+        && signature.brightnessBaselineVersion === current.brightnessBaselineVersion
+        && signature.mutagenTable === current.mutagenTable;
 }
 
-export function isZiweiContextSnapshotCurrent(snapshot?: Partial<ZiweiAIContextSnapshot> | null): boolean {
+export function isZiweiContextSnapshotCurrent(snapshot: Partial<ZiweiAIContextSnapshot> | null | undefined, algorithm: ZiweiAlgorithm): boolean {
     if (!snapshot) {
         return false;
     }
 
     return snapshot.contextVersion === ZIWEI_AI_CONTEXT_VERSION
         && snapshot.promptVersion === ZIWEI_PROMPT_SEED_VERSION
-        && isZiweiRuleSignatureCurrent(snapshot.ruleSignature);
+        && isZiweiRuleSignatureCurrent(snapshot.ruleSignature, algorithm);
 }
 
 export function createZiweiRecordId(): string {
@@ -177,7 +182,7 @@ export function buildZiweiAIContextSnapshot(
         defaultPalaceName: mingGong?.name || '命宫',
         promptSeed: buildZiweiPromptSeed(staticChart),
         promptVersion: ZIWEI_PROMPT_SEED_VERSION,
-        ruleSignature: buildCurrentZiweiRuleSignature(),
+        ruleSignature: buildCurrentZiweiRuleSignature(staticChart.input.config.algorithm),
     };
 }
 
@@ -215,7 +220,7 @@ export function buildZiweiRecordResult(params: {
         soul: staticChart.astrolabe.soul,
         body: staticChart.astrolabe.body,
         aiContextSnapshot: buildZiweiAIContextSnapshot(staticChart, dynamic),
-        ruleSignature: buildCurrentZiweiRuleSignature(),
+        ruleSignature: buildCurrentZiweiRuleSignature(input.config.algorithm),
         chartSnapshot: buildZiweiChartSnapshot(staticChart),
     };
 }

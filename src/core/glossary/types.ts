@@ -23,7 +23,23 @@ export type GlossaryCategory =
     | 'liuyao-yao'
     | 'liuyao-status'
     | 'liuyao-guaxing'
-    | 'liuyao-shensha';
+    | 'liuyao-shensha'
+    | 'qimen-star'
+    | 'qimen-gate'
+    | 'qimen-spirit'
+    | 'qimen-stem'
+    | 'qimen-mark'
+    | 'qimen-pattern'
+    | 'ziwei-star'
+    | 'ziwei-adjective'
+    | 'ziwei-changsheng'
+    | 'ziwei-boshi'
+    | 'ziwei-suiqian'
+    | 'ziwei-jiangqian'
+    | 'ziwei-mutagen'
+    | 'ziwei-palace'
+    | 'ziwei-pattern'
+    | 'ziwei-basic';
 
 export type GlossaryNature = 'auspicious' | 'inauspicious' | 'neutral';
 
@@ -71,6 +87,18 @@ export interface GlossaryDetailBlock {
     items?: GlossaryDetailItem[];
 }
 
+/** 十二格横带（如紫微星曜的十二宫庙陷）：按本盘设置在打开时生成，不写进词典 */
+export interface GlossaryStrip {
+    heading: string;
+    /** 横带右上角的小注，如「通行 · 全书系」 */
+    note?: string;
+    cells: Array<{ key: string; value: string; rank: 'high' | 'mid' | 'low' }>;
+    /** 本盘所在的那一格（cells 的 key） */
+    current?: string;
+    /** high / mid / low 三档的图例文字 */
+    legend: readonly [string, string, string];
+}
+
 export interface GlossaryEntry {
     /** 稳定唯一标识，格式为 `<domain>:<canonicalName>` */
     id: string;
@@ -95,4 +123,6 @@ export interface GlossaryEntry {
     citations: GlossaryClassicCitation[];
     /** 弹窗底部直达书阁的推荐章节（均核验存在于 classics/index.json） */
     bookLinks: GlossaryClassicBookLink[];
+    /** 精评下方的十二格横带，排盘页打开时按本盘补上 */
+    strip?: GlossaryStrip;
 }

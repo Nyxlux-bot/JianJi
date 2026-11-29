@@ -3,10 +3,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { toRgba } from '../../../theme/bazi-theme';
 import { detectZiweiPatterns, ZIWEI_PATTERN_TONE_LABEL, type ZiweiPatternTone } from '../patterns';
 import { stemMutagenStars, ZIWEI_MUTAGEN_ORDER, zh } from '../scope-layer';
-import type { ZiweiDynamicHoroscopeResult, ZiweiDynamicScope, ZiweiMutagen, ZiweiPalaceAnalysisView, ZiweiStarViewModel } from '../types';
+import type { ZiweiAlgorithm, ZiweiDynamicHoroscopeResult, ZiweiDynamicScope, ZiweiMutagen, ZiweiPalaceAnalysisView, ZiweiStarViewModel } from '../types';
 import { ChevronIcon } from './ZiweiChrome';
 import { GanzhiSpan } from './ZiweiPalaceDetail';
 import type { ZiweiPalette } from './palette';
+import { TermInline, TermPress } from '../../../components/TermDetailModal';
+import { getGlossaryEntryById, resolveZiweiTerm } from '../../../core/glossary';
 
 const base = { includeFontPadding: false } as const;
 const YANG_STEMS = '甲丙戊庚壬';
@@ -213,6 +215,7 @@ export interface ZiweiInfoPanelProps {
     palette: ZiweiPalette;
     onOpenPalace: (index: number) => void;
     onEditConfig: () => void;
+    algorithm: ZiweiAlgorithm;
 }
 
 function ZiweiInfoPanelBase({
@@ -233,6 +236,7 @@ function ZiweiInfoPanelBase({
     palette,
     onOpenPalace,
     onEditConfig,
+    algorithm,
 }: ZiweiInfoPanelProps) {
     const styles = useMemo(() => makeStyles(palette), [palette]);
     const [allDecades, setAllDecades] = useState(false);
@@ -245,8 +249,8 @@ function ZiweiInfoPanelBase({
         return map;
     }, [palaces]);
     const decades = useMemo(() => palaces
-        .map((palace) => ({ palace, range: ageRangeOf(palace), flips: stemMutagenStars(palace.heavenlyStem) }))
-        .sort((a, b) => a.range.start - b.range.start), [palaces]);
+        .map((palace) => ({ palace, range: ageRangeOf(palace), flips: stemMutagenStars(palace.heavenlyStem, algorithm) }))
+        .sort((a, b) => a.range.start - b.range.start), [palaces, algorithm]);
 
     const ming = byName.get('命宫');
     const bodyPalace = palaces.find((palace) => palace.isBodyPalace);
@@ -294,10 +298,12 @@ function ZiweiInfoPanelBase({
                         </View>
                     </View>
                     {fiveElements ? (
-                        <View style={styles.seal} accessible accessibilityLabel={`五行局 ${fiveElements}`}>
-                            <Text style={styles.sealMain}>{sealElement}</Text>
-                            <Text style={styles.sealSub}>{sealRest}</Text>
-                        </View>
+                        <TermPress entry={resolveZiweiTerm('五行局', 'ziwei-basic')} context={fiveElements}>
+                            <View style={styles.seal} accessible accessibilityLabel={`五行局 ${fiveElements}`}>
+                                <Text style={styles.sealMain}>{sealElement}</Text>
+                                <Text style={styles.sealSub}>{sealRest}</Text>
+                            </View>
+                        </TermPress>
                     ) : null}
                 </View>
                 {pillars.length === 4 ? (
@@ -337,7 +343,11 @@ function ZiweiInfoPanelBase({
                     onPress={onOpenPalace}
                 />
                 <View style={styles.cell}>
-                    <Text style={styles.cellTitle}>命主 / 身主</Text>
+                    <Text style={styles.cellTitle}>
+                        <TermInline entry={resolveZiweiTerm('命主', 'ziwei-basic')} context={soul ? `命主${soul}` : undefined}>命主</TermInline>
+                        {' / '}
+                        <TermInline entry={resolveZiweiTerm('身主', 'ziwei-basic')} context={body ? `身主${body}` : undefined}>身主</TermInline>
+                    </Text>
                     <Text style={styles.cellStarName}>{`${soul || '—'} / ${body || '—'}`}</Text>
                     <Text style={styles.cellSub} numberOfLines={1}>
                         {[soulHome ? `${soul}在${soulHome}` : '', bodyHome ? `${body}在${bodyHome}` : ''].filter(Boolean).join(' · ') || '—'}
@@ -349,8 +359,12 @@ function ZiweiInfoPanelBase({
             <View style={[styles.card, styles.hua]}>
                 {birthHua.map((item, order) => (
                     <View key={item.mutagen} style={[styles.huaCol, order > 0 && styles.pillarRule]}>
-                        <HuaChip mutagen={item.mutagen} filled size={20} palette={palette} />
-                        <Text style={styles.huaStar}>{item.star}</Text>
+                        <TermPress entry={resolveZiweiTerm(`化${item.mutagen}`, 'ziwei-mutagen')} context={`生年${item.star}化${item.mutagen}${item.palace ? ` · 入${item.palace}` : ''}`}>
+                            <HuaChip mutagen={item.mutagen} filled size={20} palette={palette} />
+                        </TermPress>
+                        <TermPress entry={resolveZiweiTerm(item.star, 'ziwei-star')} context={`生年${item.star}化${item.mutagen}${item.palace ? ` · 在${item.palace}` : ''}`}>
+                            <Text style={styles.huaStar}>{item.star}</Text>
+                        </TermPress>
                         <Text style={styles.huaDest}>{item.palace ? `入${item.palace}` : ' '}</Text>
                     </View>
                 ))}
@@ -371,7 +385,9 @@ function ZiweiInfoPanelBase({
                                 </View>
                                 <View style={styles.patternBody}>
                                     <View style={styles.patternHead}>
-                                        <Text style={styles.patternName}>{hit.name}</Text>
+                                        <TermPress entry={getGlossaryEntryById(`ziwei-pattern:${hit.key}`)} context={hit.detail}>
+                                            <Text style={styles.patternName}>{hit.name}</Text>
+                                        </TermPress>
                                         <Text style={styles.patternSource} numberOfLines={1}>
                                             {hit.basis === 'verse' ? `${hit.source} · 取通行释义` : hit.source}
                                         </Text>

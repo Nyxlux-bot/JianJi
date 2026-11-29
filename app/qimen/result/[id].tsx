@@ -8,6 +8,8 @@ import ConfirmModal from '../../../src/components/ConfirmModal';
 import { CustomAlert } from '../../../src/components/CustomAlertProvider';
 import OverflowMenu, { type OverflowMenuItem } from '../../../src/components/OverflowMenu';
 import AIChatModal from '../../../src/components/AIChatModal';
+import { TermDetailProvider, TermInline, TermPress } from '../../../src/components/TermDetailModal';
+import { resolveQimenTerm } from '../../../src/core/glossary';
 import WuXingIcon from '../../../src/components/WuXingIcon';
 import { makeResultChromeStyles, ResultTopBar, type ResultTab } from '../../../src/components/result/ResultChrome';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -263,6 +265,7 @@ export default function QimenResultPage() {
     ];
 
     return (
+        <TermDetailProvider>
         <View style={styles.container}>
             <StatusBarDecor backgroundColor={palette.card} />
             <ResultTopBar tabs={TABS} active={tab} onTab={next => { if (next === 'review') setHourOffset(0); setTab(next); }} aiLabel="AI 解读" aiDisabled={false} onAI={() => void openAI()} onMore={() => setMenuVisible(!menuVisible)} styles={chrome} palette={palette} />
@@ -291,8 +294,14 @@ export default function QimenResultPage() {
                         <View style={styles.between}>
                             <View style={styles.summary}>
                                 <View style={styles.titleRow}>
-                                    <Text style={styles.boardTitle}>{board.title}</Text>
-                                    {board.wuBuYuShi ? <Text style={styles.warnChip}>五不遇时</Text> : null}
+                                    <TermPress entry={resolveQimenTerm('阴阳遁', 'qimen-mark')} context={`${board.title} · ${board.detail}`}>
+                                        <Text style={styles.boardTitle}>{board.title}</Text>
+                                    </TermPress>
+                                    {board.wuBuYuShi ? (
+                                        <TermPress entry={resolveQimenTerm('五不遇时', 'qimen-mark')} context={`${pillars[2]}日 ${pillars[3]}时 · 时干克日干`}>
+                                            <Text style={styles.warnChip}>五不遇时</Text>
+                                        </TermPress>
+                                    ) : null}
                                 </View>
                                 <Text style={styles.small}>{board.detail} · {board.method}</Text>
                             </View>
@@ -310,7 +319,9 @@ export default function QimenResultPage() {
                                     <Pressable onPress={() => void handleSaveShifted()} hitSlop={6} accessibilityRole="button"><Text style={styles.link}>另存</Text></Pressable>
                                 </View>
                             ) : (
-                                <Text style={styles.stepHint}>值符 {chief.chiefStar}·{palaceName(chief.chiefStarPalace)}　值使 {chief.chiefGate}·{palaceName(chief.chiefGatePalace)}</Text>
+                                <Text style={styles.stepHint}>
+                                    <TermInline entry={resolveQimenTerm('值符', 'qimen-spirit')} context={`${chief.xunHead}旬 · 值符${chief.chiefStar}落${palaceName(chief.chiefStarPalace)}宫`}>值符</TermInline> {chief.chiefStar}·{palaceName(chief.chiefStarPalace)}　<TermInline entry={resolveQimenTerm('值使', 'qimen-mark')} context={`${chief.xunHead}旬 · 值使${chief.chiefGate}落${palaceName(chief.chiefGatePalace)}宫`}>值使</TermInline> {chief.chiefGate}·{palaceName(chief.chiefGatePalace)}
+                                </Text>
                             )}
                             <Pressable onPress={() => setHourOffset(v => v + 1)} style={[styles.stepBtn, styles.stepBtnRight]} accessibilityRole="button" accessibilityLabel="下一时辰">
                                 <Text style={styles.stepText}>下一时 ›</Text>
@@ -438,6 +449,7 @@ export default function QimenResultPage() {
                 catch (error) { CustomAlert.alert('删除失败', error instanceof Error ? error.message : '请稍后重试'); }
             }} />
         </View>
+        </TermDetailProvider>
     );
 }
 

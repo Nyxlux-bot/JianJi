@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import type { ZiweiDynamicHoroscopeResult, ZiweiDynamicScope, ZiweiMutagen, ZiweiPalaceAnalysisView } from '../types';
+import { TermPress } from '../../../components/TermDetailModal';
+import { resolveZiweiTerm } from '../../../core/glossary';
+import type { ZiweiAlgorithm, ZiweiDynamicHoroscopeResult, ZiweiDynamicScope, ZiweiMutagen, ZiweiPalaceAnalysisView } from '../types';
+import { ziweiStarEntry } from '../term-entry';
 import { lunarMonthLabel, palaceShortLabel, parseMutKey, verticalTextOf, type ZiweiCursorInfo, type ZiweiView } from '../scope-layer';
 import { ChevronIcon } from './ZiweiChrome';
-import { GanzhiSpan } from './ZiweiPalaceDetail';
+import { FlowStars, GanzhiSpan, godEntry } from './ZiweiPalaceDetail';
 import type { ZiweiPalette } from './palette';
 
 const base = { includeFontPadding: false } as const;
@@ -31,6 +34,8 @@ export interface ZiweiZoomCardProps {
     anchorY: number;
     width: number;
     palette: ZiweiPalette;
+    /** 排盘流派：星曜精解里的十二宫庙陷按它取 */
+    algorithm: ZiweiAlgorithm;
     onClose: () => void;
     /** 收起动画走完 */
     onClosed?: () => void;
@@ -61,6 +66,7 @@ export function ZiweiZoomCard({
     anchorY,
     width,
     palette,
+    algorithm,
     onClose,
     onClosed,
     onStep,
@@ -199,6 +205,8 @@ export function ZiweiZoomCard({
     const top = Math.max(24, anchorY - cardHeight / 2);
     const range = shown.decadalRange.replace(/[^\d–-]/g, '').replace('-', '–');
     const starCount = shown.majorStars.length + shown.minorStars.length + shown.adjectiveStars.length;
+    const where = `${shown.name} ${shown.heavenlyStem}${shown.earthlyBranch}`;
+    const starContext = (star: { brightness?: string; mutagen?: string }) => [where, star.brightness, star.mutagen ? `化${star.mutagen}` : ''].filter(Boolean).join(' · ');
 
     return (
         <View style={[styles.root, hidden && HIDDEN]} pointerEvents={visible ? 'auto' : 'none'} aria-hidden={!visible}>
@@ -217,8 +225,9 @@ export function ZiweiZoomCard({
                 >
                     <Pressable onPress={handleCardPress}>
                         <View style={styles.stars}>
+                            {/* 星名单击开精解；卡面空白处仍是双击收起 */}
                             {shown.majorStars.map((star) => (
-                                <View key={star.name} style={styles.col}>
+                                <TermPress key={star.name} style={styles.col} innerStyle={styles.col} entry={ziweiStarEntry(star.name, shown.earthlyBranch, algorithm)} context={starContext(star)}>
                                     <Text style={styles.major}>{verticalTextOf(star.name)}</Text>
                                     <Text style={styles.bright}>{star.brightness || ' '}</Text>
                                     {star.mutagen || scopeMutagens[star.name] ? (
@@ -227,10 +236,10 @@ export function ZiweiZoomCard({
                                             {scopeMutagens[star.name] ? <Chip mutagen={scopeMutagens[star.name]} filled={false} palette={palette} size={18} /> : null}
                                         </View>
                                     ) : null}
-                                </View>
+                                </TermPress>
                             ))}
                             {shown.minorStars.map((star) => (
-                                <View key={star.name} style={styles.col}>
+                                <TermPress key={star.name} style={styles.col} innerStyle={styles.col} entry={ziweiStarEntry(star.name, shown.earthlyBranch, algorithm)} context={starContext(star)}>
                                     <Text style={styles.minor}>{verticalTextOf(star.name)}</Text>
                                     <Text style={styles.bright}>{star.brightness || ' '}</Text>
                                     {star.mutagen || scopeMutagens[star.name] ? (
@@ -239,12 +248,12 @@ export function ZiweiZoomCard({
                                             {scopeMutagens[star.name] ? <Chip mutagen={scopeMutagens[star.name]} filled={false} palette={palette} size={16} /> : null}
                                         </View>
                                     ) : null}
-                                </View>
+                                </TermPress>
                             ))}
                             {shown.adjectiveStars.map((star) => (
-                                <View key={star.name} style={styles.col}>
+                                <TermPress key={star.name} style={styles.col} innerStyle={styles.col} entry={resolveZiweiTerm(star.name, 'ziwei-adjective')} context={where}>
                                     <Text style={styles.adj}>{verticalTextOf(star.name)}</Text>
-                                </View>
+                                </TermPress>
                             ))}
                             {starCount === 0 ? <Text style={styles.empty}>空宫</Text> : null}
                         </View>
@@ -254,7 +263,7 @@ export function ZiweiZoomCard({
                                 {SCOPE_ROWS.map(({ scope, label, prefix }) => {
                                     const snapshot = dynamic.runtimeSnapshot.scopes[scope];
                                     const role = snapshot.palaceNames[shown.palaceIndex] || '';
-                                    const flows = (snapshot.starNamesByPalaceIndex[shown.palaceIndex] || []).join(' ');
+                                    const flows = snapshot.starNamesByPalaceIndex[shown.palaceIndex] || [];
                                     const on = view === scope;
                                     const when = scope === 'decadal'
                                         ? (dynamic.horoscopeNow.astrolabe.palaces[dynamic.horoscopeNow.decadal.index]?.decadal.range || []).join('–')
@@ -264,8 +273,12 @@ export function ZiweiZoomCard({
                                     return (
                                         <View key={scope} style={[styles.scopeRow, on && styles.scopeRowOn]}>
                                             <Text style={[styles.scopeLabel, on && styles.scopeLabelOn]} numberOfLines={1}>{`${label} ${when}`}</Text>
-                                            {role ? <View style={styles.tag}><Text style={styles.tagText}>{`${prefix}${palaceShortLabel(role)}`}</Text></View> : null}
-                                            <Text style={styles.flows} numberOfLines={1}>{flows}</Text>
+                                            {role ? (
+                                                <TermPress entry={resolveZiweiTerm(role, 'ziwei-palace')} context={`${label}的${role}宫落在${shown.name}`}>
+                                                    <View style={styles.tag}><Text style={styles.tagText}>{`${prefix}${palaceShortLabel(role)}`}</Text></View>
+                                                </TermPress>
+                                            ) : null}
+                                            <FlowStars names={flows} style={styles.flows} />
                                         </View>
                                     );
                                 })}
@@ -282,12 +295,16 @@ export function ZiweiZoomCard({
                                 ].map(([label, value]) => (
                                     <View key={label} style={styles.god}>
                                         <Text style={styles.godLabel}>{label}</Text>
-                                        <Text style={styles.godValue}>{value || '—'}</Text>
+                                        <TermPress entry={godEntry(label, value)} context={`${where} · ${label}十二神`}>
+                                            <Text style={styles.godValue}>{value || '—'}</Text>
+                                        </TermPress>
                                     </View>
                                 ))}
                             </View>
                             <View style={styles.nameBlock}>
-                                <Text style={styles.name}>{shown.name}</Text>
+                                <TermPress entry={resolveZiweiTerm(shown.name, 'ziwei-palace')} context={where}>
+                                    <Text style={styles.name}>{shown.name}</Text>
+                                </TermPress>
                                 <Text style={styles.range}>{`大限 ${range}`}</Text>
                             </View>
                             <View>

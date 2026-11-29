@@ -68,6 +68,7 @@ import {
 import { ChevronIcon, ZiweiPeekBar, ZiweiSheet, ZiweiTopBar } from '../../src/features/ziwei/board/ZiweiChrome';
 import { ZiweiZoomCard } from '../../src/features/ziwei/board/ZiweiZoomCard';
 import { ZiweiInfoPanel } from '../../src/features/ziwei/board/ZiweiInfoPanel';
+import { TermDetailProvider } from '../../src/components/TermDetailModal';
 import {
     createZiweiSelectionStore,
     useZiweiSelectedIndex,
@@ -187,11 +188,11 @@ function formatConfigChips(config: ZiweiInputPayload['config']): string[] {
 }
 
 function getZiweiRuleDriftMessage(record: ZiweiRecordResult | null, hasSnapshot: boolean): string | null {
-    if (!record || isZiweiRuleSignatureCurrent(record.ruleSignature)) {
+    if (!record || isZiweiRuleSignatureCurrent(record.ruleSignature, record.config.algorithm)) {
         return null;
     }
     if (hasSnapshot) {
-        return '该历史命盘的静态盘按保存时快照展示，当前运限与 AI 内容按现版本规则重建，结果可能与保存当时略有差异。';
+        return '该历史命盘已按现版本规则重排，盘面、运限与 AI 内容可能与保存当时略有差异。';
     }
     return '该历史命盘未保存完整静态快照，当前页面与 AI 已按当前版本规则重建，结果可能与保存当时略有差异。';
 }
@@ -467,6 +468,7 @@ export default function ZiweiResultPage() {
     const chartSnapshot = recordResult?.chartSnapshot?.version === 1 ? recordResult.chartSnapshot : null;
     const palaces: ZiweiPalaceAnalysisView[] | null = staticChart?.palaces || chartSnapshot?.palaces || null;
     const workbench = staticChart?.workbenchLayout || chartSnapshot?.workbenchLayout || null;
+    const chartAlgorithm = staticChart?.input.config.algorithm ?? recordResult?.config.algorithm ?? 'default';
     const palaceByIndex = useMemo(() => {
         const result: ZiweiPalaceAnalysisView[] = [];
         palaces?.forEach((palace) => {
@@ -881,6 +883,7 @@ export default function ZiweiResultPage() {
             onSelectStar={handleSelectStar}
             palette={palette}
             styles={detailStyles}
+            algorithm={chartAlgorithm}
         />
     ) : null);
 
@@ -944,6 +947,7 @@ export default function ZiweiResultPage() {
     );
 
     return (
+        <TermDetailProvider>
         <View style={styles.container}>
             <MemoStatusBarDecor backgroundColor={palette.page} />
             <ZiweiTopBar
@@ -1052,6 +1056,7 @@ export default function ZiweiResultPage() {
                     anchorY={statusTop + 52 + ZIWEI_STAGE.boardTop + (layout?.boardHeight ?? 400) / 2}
                     width={Math.min(screenWidth, 520)}
                     palette={palette}
+                    algorithm={chartAlgorithm}
                     onClose={handleCloseZoom}
                     onStep={handleZoomStep}
                     onOpenDetail={handleOpenDetail}
@@ -1121,6 +1126,7 @@ export default function ZiweiResultPage() {
                         palette={palette}
                         onOpenPalace={handleInfoOpenPalace}
                         onEditConfig={handleInfoEditConfig}
+                        algorithm={chartAlgorithm}
                     />
                 </GestureScrollView>
             </ZiweiSheet>
@@ -1180,6 +1186,7 @@ export default function ZiweiResultPage() {
                 />
             ) : null}
         </View>
+        </TermDetailProvider>
     );
 }
 

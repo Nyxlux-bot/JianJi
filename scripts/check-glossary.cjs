@@ -9,6 +9,9 @@
  * 5. 神煞查法与排盘引擎一致：按日柱定的逐个日柱比，干支对照表逐格比。
  * 6. 六爻、梅花：盘面术语全能查到词条；六爻神煞、六神起法、进退神、卦型与引擎一致；
  *    梅花卦气与月令旺衰表一致，纯乾纯坤的互卦按「乾坤无互，互其变卦」取。
+ * 7. 奇门、紫微：盘面术语全能查到词条；十干克应 81 格与排盘同名同倾向，击刑、三奇入墓、五不遇时查法与引擎一致；
+ *    紫微星曜、宫名按 iztro 排盘取全，四化逐年表与 iztro 一致，格局每条规则一条词条、后世格局不挂《全书》引文；
+ *    杂曜、四套十二神、运限流曜全能查到，杂曜起法表逐格回算，文字起法与十二神的起点、顺逆、次序与 iztro 一致。
  *
  * 词典是 TS，这里借 Node 自带的类型擦除（node:module 的 stripTypeScriptTypes + registerHooks）直接载入，不引新依赖。
  */
@@ -39,8 +42,9 @@ const ENGINE_FILE = path.join(root, 'src/core/bazi-shensha.ts');
 const TYME_EXPORTS = new Set(Object.keys(require('tyme4ts')));
 nodeModule.registerHooks({
     resolve(specifier, context, next) {
-        if (specifier.startsWith('.') && !path.extname(specifier)) {
-            for (const suffix of ['.ts', '/index.ts']) {
+        // 应用代码按打包器习惯写 iztro/lib/xxx 子路径，Node ESM 要补全到 .js
+        if ((specifier.startsWith('.') || specifier.startsWith('iztro/lib/')) && !path.extname(specifier)) {
+            for (const suffix of ['.ts', '/index.ts', '.js', '/index.js']) {
                 try {
                     return next(specifier + suffix, context);
                 } catch {
@@ -51,11 +55,21 @@ nodeModule.registerHooks({
         return next(specifier, context);
     },
     load(url, context, next) {
+        // 应用代码直接 import JSON（打包器允许），Node ESM 要求 import 属性，这里转成默认导出
+        if (url.startsWith('file:') && url.endsWith('.json') && fileURLToPath(url).startsWith(path.join(root, 'src'))) {
+            return { format: 'module', source: `export default ${fs.readFileSync(fileURLToPath(url), 'utf8')};`, shortCircuit: true };
+        }
         if (!url.startsWith('file:') || !url.endsWith('.ts')) return next(url, context);
         const file = fileURLToPath(url);
         let source = fs.readFileSync(file, 'utf8')
             // bazi-types 只有类型，擦除后运行时没有这些导出
             .replace(/import\s*\{[^}]*\}\s*from\s*'\.\/bazi-types';?/g, '')
+            // iztro-optimizer 要改写 iztro 的 CJS 导出，ESM 命名空间只读，改成 require 拿到原对象（与打包后一致）
+            .replace("import * as iztroI18n from 'iztro/lib/i18n';", "import { createRequire } from 'node:module'; const iztroI18n = createRequire(import.meta.url)('iztro/lib/i18n');")
+            // iztro 子模块是 CJS 的 exports.default，打包器按 __esModule 取 .default，Node 要手动取
+            .replace(/^import (\w+) from '(iztro\/lib\/[^']+)';/gm, (_, name, from) => `import ${name}__ns from '${from}'; const ${name} = ${name}__ns.default ?? ${name}__ns;`)
+            // 紫微的 types.ts 也只有类型
+            .replace(/import\s*(type\s*)?\{[^}]*\}\s*from\s*'(\.\.?\/)+types';?/g, (all) => (file.includes(`${path.sep}ziwei${path.sep}`) ? '' : all))
             // 从 tyme4ts 按值导入的类型（如 EightCharProvider）擦除后还在，运行时没有，去掉
             .replace(/import\s*\{([^}]*)\}\s*from\s*'tyme4ts'/g, (_, names) => `import { ${names.split(',').map((n) => n.trim()).filter((n) => TYME_EXPORTS.has(n.replace(/^type\s+/, ''))).join(', ')} } from 'tyme4ts'`);
         // 引擎的查表函数没有导出，校验时临时导出，好逐格比对
@@ -401,6 +415,230 @@ async function main() {
             const fromBian = meihuaEngine.buildMeihuaHexagrams(bian.upper, bian.lower, 1).hu;
             if (hu.fullName !== fromBian.fullName) fail(`${ben.fullName}${line}爻动的互卦是${hu.fullName}，应取变卦${bian.fullName}的互卦${fromBian.fullName}`);
         }
+    }
+
+    /* ---------- 7：奇门与紫微 ---------- */
+    const { resolveQimenTerm, resolveQimenPattern, resolveZiweiTerm, getGlossaryEntryById } = glossary;
+    const qimenData = await load('src/features/qimen/data.ts');
+    const qimenPatterns = await load('src/features/qimen/patterns.ts');
+    const ziweiPatterns = await load('src/features/ziwei/patterns.ts');
+
+    // 奇门盘面术语：九星八门取 data.ts，神名取八神表与 flying-board 的转盘、飞盘神表（含阴遁的白虎、玄武）
+    expectResolve('奇门九星', qimenData.QIMEN_PALACES.map((p) => p.star), resolveQimenTerm, 'qimen-star');
+    expectResolve('奇门八门', Object.keys(qimenData.QIMEN_GATES), resolveQimenTerm, 'qimen-gate');
+    const flyingSource = fs.readFileSync(path.join(root, 'src/features/qimen/flying-board.ts'), 'utf8');
+    const godLists = [...flyingSource.matchAll(/const \w+_GODS = \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((n) => n[1]));
+    expectResolve('奇门八神', [...new Set([...qimenData.QIMEN_SPIRITS, ...godLists, '白虎', '玄武'])], resolveQimenTerm, 'qimen-spirit');
+    expectResolve('奇门奇仪', [...qimenData.QIMEN_STEMS], resolveQimenTerm, 'qimen-stem');
+    // 盘面注记标签：「星门落宫」「本盘入中」「中宫无门」只陈述排法，不建条
+    const rulesSource = fs.readFileSync(path.join(root, 'src/features/qimen/rules.ts'), 'utf8');
+    const noteLabels = [...new Set([...rulesSource.matchAll(/label: '([^']+)'/g)].map((m) => m[1]))].filter((l) => !['星门落宫', '本盘入中', '中宫无门'].includes(l));
+    const periodLabels = [...'年月日时'].flatMap((p) => [`${p}旬空`, `${p}马`, `${p}空`]);
+    expectResolve('奇门盘面标记', [...noteLabels, ...periodLabels, '阴阳遁', '五不遇时', '值使', '旬首', '暗干', '中五寄坤', '星门旺衰'], resolveQimenTerm, 'qimen-mark');
+
+    // 十干克应：81 格都有词条，格名、吉凶倾向与 patterns.ts 一致
+    const TONE_NATURE = { auspicious: 'auspicious', caution: 'inauspicious', neutral: 'neutral' };
+    for (const h of qimenData.QIMEN_STEMS) for (const e of qimenData.QIMEN_STEMS) {
+        const pattern = qimenPatterns.getQimenStemPattern(h, e);
+        const entry = resolveQimenPattern(h, e);
+        if (!pattern || !entry) { fail(`十干克应 ${h}加${e} 缺词条`); continue; }
+        if (entry.title !== pattern.name) fail(`十干克应 ${h}加${e} 词条名「${entry.title}」，排盘是「${pattern.name}」`);
+        if (entry.nature !== TONE_NATURE[pattern.tone]) fail(`十干克应 ${h}加${e} 吉凶倾向与排盘不一致`);
+    }
+    if (resolveQimenPattern('甲', '乙', '戊')?.id !== 'qimen-pattern:戊乙') fail('十干克应没有按旬首所遁之仪换算「甲」');
+
+    // 击刑、三奇入墓：词条查法逐干对 rules.ts 的 PUNISHMENT、WONDER_TOMB
+    const tableOf = (name) => Object.fromEntries([...rulesSource.match(new RegExp(`const ${name}[^{]*\\{([^}]*)\\}`))[1].matchAll(/(\S):\s*(\d)/g)].map((m) => [m[1], Number(m[2])]));
+    const palaceNumber = (text) => qimenData.QIMEN_PALACES.find((p) => text.includes(p.name))?.number;
+    for (const [title, table] of [['六仪击刑', tableOf('PUNISHMENT')], ['三奇入墓', tableOf('WONDER_TOMB')]]) {
+        const items = (resolveQimenTerm(title, 'qimen-mark')?.blocks ?? []).flatMap((b) => b.items ?? []);
+        const listed = Object.fromEntries(items.map((item) => [item.label[0], palaceNumber(item.content)]));
+        const wrong = Object.entries(table).filter(([stem, n]) => listed[stem] !== n).map(([stem]) => stem);
+        const extra = Object.keys(listed).filter((stem) => !(stem in table));
+        if (wrong.length || extra.length) fail(`${title}查法与排盘不一致：${[...wrong, ...extra].join('、')}`);
+    }
+    // 五不遇时：词条十日逐个对 isWuBuYuShi
+    const wubuItems = (resolveQimenTerm('五不遇时', 'qimen-mark')?.blocks ?? []).flatMap((b) => b.items ?? []);
+    const wubuWrong = [...STEMS].filter((g) => {
+        const item = wubuItems.find((i) => i.label === `${g}日`);
+        const hour = item?.content.match(new RegExp(`[${STEMS}][${BRANCHES}]`))?.[0];
+        return !hour || !qimenPatterns.isWuBuYuShi(`${g}子`, hour);
+    });
+    if (wubuWrong.length) fail(`五不遇时查法与排盘不一致：${wubuWrong.join('、')}日`);
+
+    // 紫微：iztro 排出的主星、辅煞、宫名都要有词条
+    const iztro = require('iztro');
+    const { getMutagensByHeavenlyStem } = require('iztro/lib/utils');
+    const { kot, t } = require('iztro/lib/i18n');
+    const ziweiStars = new Set();
+    const ziweiPalaces = new Set();
+    for (let year = 1980; year < 1992; year++) for (const hour of [0, 4, 8]) {
+        const chart = iztro.astro.bySolar(`${year}-${(year % 12) + 1}-15`, hour, year % 2 ? '男' : '女', true, 'zh-CN');
+        for (const p of chart.palaces) {
+            ziweiPalaces.add(p.name);
+            [...p.majorStars, ...p.minorStars].forEach((s) => ziweiStars.add(s.name));
+        }
+    }
+    expectResolve('紫微星曜', [...ziweiStars], resolveZiweiTerm, 'ziwei-star');
+    expectResolve('紫微十二宫', [...ziweiPalaces, '身宫', '来因宫'], resolveZiweiTerm, 'ziwei-palace');
+    expectResolve('紫微四化', ['化禄', '化权', '化科', '化忌'], resolveZiweiTerm, 'ziwei-mutagen');
+    expectResolve('紫微基础', ['五行局', '水二局', '火六局', '命主', '身主', '三方四正', '宫干飞化', '自化', '庙旺利陷'], resolveZiweiTerm, 'ziwei-basic');
+    // 十干四化：四化词条的逐年表与 iztro 默认表一致
+    ['化禄', '化权', '化科', '化忌'].forEach((name, order) => {
+        const items = (resolveZiweiTerm(name, 'ziwei-mutagen')?.blocks ?? []).flatMap((b) => b.items ?? []);
+        const wrong = [...STEMS].filter((g) => {
+            const star = t(getMutagensByHeavenlyStem(kot(g, 'Heavenly'))[order]);
+            return items.find((i) => i.label === `${g}年`)?.content !== `${star}${name}。`;
+        });
+        if (wrong.length) fail(`${name}逐年表与排盘不一致：${wrong.join('、')}年`);
+    });
+    // 杂曜、四套十二神、运限流曜：iztro 排得出来的名字全都要查得到
+    const { resolveZiweiFlowStar, ZIWEI_GOD_CATEGORY } = glossary;
+    const adjNames = new Set();
+    const godNames = { 长生: new Set(), 博士: new Set(), 岁前: new Set(), 将前: new Set() };
+    const flowNames = new Set();
+    const horoscopePalaces = new Set();
+    // 中州派会多排龙德、劫杀、大耗、截空，岁前的大耗改叫岁破，两种流派都要取样
+    for (let year = 1960; year < 2020; year += 1) for (const algorithm of ['default', 'zhongzhou']) {
+        const chart = iztro.astro.withOptions({
+            type: 'solar', dateStr: `${year}-${(year % 12) + 1}-${(year % 27) + 1}`, timeIndex: year % 12, gender: year % 2 ? '男' : '女',
+            fixLeap: true, language: 'zh-CN', config: { algorithm },
+        });
+        for (const p of chart.palaces) {
+            p.adjectiveStars.forEach((s) => adjNames.add(s.name));
+            godNames.长生.add(p.changsheng12); godNames.博士.add(p.boshi12); godNames.岁前.add(p.suiqian12); godNames.将前.add(p.jiangqian12);
+        }
+        if (year % 5 === 0) {
+            const h = chart.horoscope(`${year + 35}-${(year % 12) + 1}-10 ${year % 24}:00`);
+            for (const scope of ['decadal', 'yearly', 'monthly', 'daily', 'hourly']) {
+                (h[scope]?.stars ?? []).flat().forEach((s) => flowNames.add(s.name));
+                (h[scope]?.palaceNames ?? []).forEach((n) => horoscopePalaces.add(n));
+            }
+        }
+    }
+    expectResolve('紫微杂曜', [...adjNames], resolveZiweiTerm, 'ziwei-adjective');
+    for (const [label, names] of Object.entries(godNames)) expectResolve(`紫微${label}十二神`, [...names], resolveZiweiTerm, ZIWEI_GOD_CATEGORY[label]);
+    expectResolve('紫微运限宫名', [...horoscopePalaces], resolveZiweiTerm, 'ziwei-palace');
+    const flowMissing = [...flowNames].filter((n) => !resolveZiweiFlowStar(n));
+    if (flowMissing.length) fail(`紫微流曜查不到词条：${flowMissing.join('、')}`);
+    if (flowNames.size < 50) fail(`紫微流曜只取到 ${flowNames.size} 个名字，取样不够`);
+
+    // 起法表：杂曜词条「起法 · 按某某」逐格回算 iztro（只变一个条件，其余固定）
+    const lunar = ({ y = 1984, m = 3, d = 10, h = 3, g = '男' } = {}) => iztro.astro.byLunar(`${y}-${m}-${d}`, h, g, false, true, 'zh-CN');
+    const branchOf = (chart, name) => chart.palaces.find((p) => [...p.majorStars, ...p.minorStars, ...p.adjectiveStars].some((s) => s.name === name))?.earthlyBranch;
+    const MONTHS = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+    const inputOf = (label) => {
+        if (new RegExp(`^[${BRANCHES}]年$`).test(label)) return { y: 1984 + BRANCHES.indexOf(label[0]) };
+        if (new RegExp(`^[${STEMS}]年$`).test(label)) return { y: 1984 + STEMS.indexOf(label[0]) };
+        if (MONTHS.includes(label)) return { m: MONTHS.indexOf(label) + 1 };
+        if (new RegExp(`^[${BRANCHES}]时$`).test(label)) return { h: BRANCHES.indexOf(label[0]) };
+        return null;
+    };
+    let tableCount = 0;
+    for (const entry of glossary.ZIWEI_ADJECTIVE_GLOSSARY) {
+        for (const block of entry.blocks.filter((b) => b.heading.startsWith('起法 · 按'))) {
+            tableCount += 1;
+            const wrong = (block.items ?? []).filter((item) => {
+                const input = inputOf(item.label);
+                const want = item.content.match(new RegExp(`在([${BRANCHES}])宫`))?.[1];
+                return !input || !want || branchOf(lunar(input), entry.title) !== want;
+            }).map((item) => item.label);
+            if (wrong.length) fail(`杂曜「${entry.title}」起法表与排盘不一致：${wrong.join('、')}`);
+        }
+    }
+    if (tableCount < 25) fail(`杂曜起法表只有 ${tableCount} 张，少于预期`);
+
+    // 文字写的起法：恩光天贵、三台八座、天才天寿、天伤天使，以及四套十二神的起点、顺逆与次序
+    const B = [...BRANCHES];
+    const ruleWrong = new Set();
+    const godWrong = new Set();
+    const ORDER = { 长生: 'changsheng12', 博士: 'boshi12', 岁前: 'suiqian12', 将前: 'jiangqian12' };
+    const orderText = (label, first) => resolveZiweiTerm(first, ZIWEI_GOD_CATEGORY[label])?.blocks.find((b) => b.heading === '起法')?.paragraphs?.[0] ?? '';
+    const JU_START = { 水二局: '申', 土五局: '申', 木三局: '亥', 金四局: '巳', 火六局: '寅' };
+    const JIANG = { 申: '子', 子: '子', 辰: '子', 寅: '午', 午: '午', 戌: '午', 巳: '酉', 酉: '酉', 丑: '酉', 亥: '卯', 卯: '卯', 未: '卯' };
+    for (let y = 1984; y < 1996; y++) for (const [m, d, h, g] of [[1, 1, 0, '男'], [4, 9, 5, '女'], [7, 17, 8, '男'], [11, 28, 11, '女']]) {
+        const chart = lunar({ y, m, d, h, g });
+        const at = (name) => B.indexOf(branchOf(chart, name));
+        const named = (palaceName) => B.indexOf(chart.palaces.find((p) => p.name === palaceName).earthlyBranch);
+        const ming = named('命宫');
+        const body = B.indexOf(chart.palaces.find((p) => p.isBodyPalace).earthlyBranch);
+        const yz = (y - 1984) % 12;
+        const expect = {
+            恩光: (at('文昌') + d - 2 + 120) % 12, 天贵: (at('文曲') + d - 2 + 120) % 12,
+            三台: (at('左辅') + d - 1) % 12, 八座: (at('右弼') - (d - 1) + 120) % 12,
+            天才: (ming + yz) % 12, 天寿: (body + yz) % 12, 天伤: named('仆役'), 天使: named('疾厄'),
+        };
+        for (const [star, want] of Object.entries(expect)) if (at(star) !== want) ruleWrong.add(star);
+        // 十二神：起点与顺逆（阳男阴女顺），次序与词条写的一致
+        const forward = (y % 2 === 0) === (g === '男');
+        const start = {
+            长生: JU_START[chart.fiveElementsClass], 博士: branchOf(chart, '禄存'), 岁前: B[yz], 将前: JIANG[B[yz]],
+        };
+        for (const [label, key] of Object.entries(ORDER)) {
+            const step = label === '长生' || label === '博士' ? (forward ? 1 : -1) : 1;
+            const s = B.indexOf(start[label]);
+            const seq = B.map((_, k) => chart.palaces.find((p) => p.earthlyBranch === B[(s + step * k + 120) % 12])[key]);
+            if (!orderText(label, seq[0]).includes(seq.join('、'))) godWrong.add(label);
+        }
+    }
+    if (ruleWrong.size) fail(`杂曜文字起法与排盘不一致：${[...ruleWrong].join('、')}`);
+    // 天伤天使词条写了「中州派阴男阳女对调」：选中州派排盘时要真的对调，阳男阴女照旧
+    iztro.astro.config({ algorithm: 'zhongzhou' });
+    try {
+        for (const [y, g, swapped] of [[1984, '男', false], [1985, '男', true], [1984, '女', true], [1985, '女', false]]) {
+            const chart = lunar({ y, g });
+            const shang = chart.palaces.find((p) => p.adjectiveStars.some((s) => s.name === '天伤'))?.name;
+            if (shang !== (swapped ? '疾厄' : '仆役')) fail(`中州派 ${y}${g} 天伤落${shang}，与词条「阴男阳女对调」不符`);
+        }
+    } finally {
+        iztro.astro.config({ algorithm: 'default' });
+    }
+    // 中州派四化：讲义只有戊庚壬化科与通行不同。走真排盘看本命、宫干飞化、流年和盘外查表都按讲义，通行盘不变
+    const adapter = await load('src/features/ziwei/iztro-adapter.ts');
+    const { ZIWEI_ZHONGZHOU_MUTAGENS: zzMutagens, stemMutagenStars } = await load('src/features/ziwei/scope-layer.ts');
+    const commonOf = (g) => getMutagensByHeavenlyStem(kot(g, 'Heavenly')).map((s) => t(s));
+    const keItems = (resolveZiweiTerm('化科', 'ziwei-mutagen')?.blocks ?? []).flatMap((b) => b.items ?? []);
+    for (const [g, stars] of Object.entries(zzMutagens)) {
+        if ([0, 1, 3].some((o) => stars[o] !== commonOf(g)[o])) fail(`中州派${g}干四化表除化科外与通行不同：${stars.join('')}`);
+        if (!keItems.some((i) => i.label === '三干' && i.content.includes(`${g}年${stars[2]}化科`))) fail(`化科词条「三干」没写中州派${g}年${stars[2]}化科`);
+    }
+    for (const g of STEMS) {
+        if (stemMutagenStars(g, 'default').join() !== commonOf(g).join()) fail(`通行盘${g}干四化查表变了`);
+        if (stemMutagenStars(g, 'zhongzhou').join() !== (zzMutagens[g] ?? commonOf(g)).join()) fail(`中州派${g}干四化查表与讲义不符`);
+    }
+    // 1988 戊辰、1990 庚午、1992 壬申年生；流年取 2000 庚辰
+    for (const [year, g] of [[1988, '戊'], [1990, '庚'], [1992, '壬']]) for (const algorithm of ['default', 'zhongzhou']) {
+        const expected = (algorithm === 'zhongzhou' ? zzMutagens[g] : commonOf(g))[2];
+        const chart = adapter.computeZiweiStaticChart(adapter.buildZiweiInputPayload({
+            birthDate: new Date(year, 5, 15, 10), longitude: 120, gender: 'male', daylightSavingEnabled: false, config: { algorithm },
+        }));
+        const where = `${algorithm === 'zhongzhou' ? '中州派' : '通行'}盘${year}${g}年`;
+        const starPalace = (name) => chart.palaces.find((p) => [...p.majorStars, ...p.minorStars].some((s) => s.name === name))?.name;
+        const birthKe = chart.palaces.flatMap((p) => [...p.majorStars, ...p.minorStars]).find((s) => s.mutagen === '科')?.name;
+        if (birthKe !== expected) fail(`${where}生年化科落${birthKe}，应为${expected}`);
+        const flyFrom = chart.palaces.find((p) => p.heavenlyStem === g);
+        const flyKe = flyFrom?.flight.destinations.find((d) => d.mutagen === '科')?.palaceName;
+        if (flyFrom && flyKe !== starPalace(expected)) fail(`${where}${flyFrom.name}${g}干飞化科入${flyKe}，${expected}在${starPalace(expected)}`);
+        if (g === '庚') {
+            const yearlyKe = t(adapter.computeZiweiDynamicHoroscope(chart, new Date(2000, 5, 15, 12)).horoscopeNow.yearly.mutagen[2]);
+            if (yearlyKe !== expected) fail(`${where}流年庚辰化科为${yearlyKe}，应为${expected}`);
+        }
+    }
+    // 中州派说法：杂曜与四套十二神都要有，免得对照表里的名字写错没挂上
+    const noZz = [...glossary.ZIWEI_ADJECTIVE_GLOSSARY, ...glossary.ZIWEI_CHANGSHENG_GLOSSARY, ...glossary.ZIWEI_BOSHI_GLOSSARY, ...glossary.ZIWEI_SUIQIAN_GLOSSARY, ...glossary.ZIWEI_JIANGQIAN_GLOSSARY]
+        .filter((e) => !e.blocks.some((b) => b.heading === '中州派说法') && !['天厨', '天空'].includes(e.title))
+        .map((e) => e.id);
+    if (noZz.length) fail(`缺中州派说法：${noZz.join('、')}`);
+    if (godWrong.size) fail(`十二神的起点、顺逆或次序与排盘不一致：${[...godWrong].join('、')}`);
+
+    // 格局：每条规则一条词条，名字一致；后世格局不挂《全书》引文，《全书》所载的必须有引文
+    for (const rule of ziweiPatterns.ZIWEI_PATTERN_CATALOG) {
+        const entry = getGlossaryEntryById(`ziwei-pattern:${rule.key}`);
+        if (!entry) { fail(`紫微格局「${rule.name}」缺词条`); continue; }
+        if (entry.title !== rule.name) fail(`紫微格局 ${rule.key} 词条名「${entry.title}」，规则是「${rule.name}」`);
+        if (!entry.summary) fail(`紫微格局「${rule.name}」没写成格条件`);
+        if (rule.basis === 'later' && entry.citations.length) fail(`紫微格局「${rule.name}」是后世格局，不应挂《全书》引文`);
+        if (rule.basis !== 'later' && !entry.citations.length) fail(`紫微格局「${rule.name}」出自《全书》，缺引文`);
     }
 
     /* ---------- 结果 ---------- */

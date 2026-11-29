@@ -320,7 +320,7 @@ function buildZiweiDecadeLines(staticChart: ZiweiStaticChartResult): string[] {
         DECADE_SECTION_TITLE,
         '大限四化取该大限宫干；括号内是四化星所在的本命宫位。',
         ...sortedDecades(palaces).map((palace) => (
-            `- ${formatDecadeRange(palace)} · ${palace.name} ${formatGanzhi(palace)} | 主星：${palace.majorStars.map((star) => star.name).join('、') || '空宫'} | 大限四化：${formatMutagenRow(stemMutagenStars(palace.heavenlyStem), palaces)}`
+            `- ${formatDecadeRange(palace)} · ${palace.name} ${formatGanzhi(palace)} | 主星：${palace.majorStars.map((star) => star.name).join('、') || '空宫'} | 大限四化：${formatMutagenRow(stemMutagenStars(palace.heavenlyStem, staticChart.input.config.algorithm), palaces)}`
         )),
     ];
 }

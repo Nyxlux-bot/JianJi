@@ -29,6 +29,7 @@ import {
     ZIWEI_STANDARD_TIMEZONE_OFFSET_MINUTES,
 } from '../../src/features/ziwei/iztro-adapter';
 import { buildZiweiEditFormState } from '../../src/features/ziwei/edit-helpers';
+import { ZIWEI_ALGORITHM_OPTIONS } from '../../src/features/ziwei/components/ZiweiConfigPanel';
 import {
     buildZiweiRecordResult,
     buildZiweiSummary,
@@ -357,6 +358,29 @@ export default function ZiweiInputPage() {
                             </Text>
                         </PressableScale>
                     </View>
+                </View>
+
+                <View style={styles.section}>
+                    <Text style={styles.sectionLabel}>流派</Text>
+                    <View style={styles.optionRow}>
+                        {ZIWEI_ALGORITHM_OPTIONS.map((option) => {
+                            const active = config.algorithm === option.value;
+                            return (
+                                <PressableScale
+                                    key={option.value}
+                                    style={[styles.optionBtn, active && styles.optionBtnActive]}
+                                    onPress={() => setConfig((prev) => ({ ...prev, algorithm: option.value }))}
+                                >
+                                    <Text style={[styles.optionText, active && styles.optionTextActive]}>
+                                        {option.label}
+                                    </Text>
+                                </PressableScale>
+                            );
+                        })}
+                    </View>
+                    <Text style={styles.advancedHint}>
+                        {ZIWEI_ALGORITHM_OPTIONS.find((option) => option.value === config.algorithm)?.hint}
+                    </Text>
                 </View>
 
                 <View style={styles.section}>

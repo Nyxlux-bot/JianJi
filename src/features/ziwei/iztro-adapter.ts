@@ -28,6 +28,7 @@ import {
 } from './view-model';
 import { buildZiweiBrightnessConfig, resolveZiweiBrightnessSchoolId } from './brightness/baseline';
 import { ZIWEI_SUPPORTED_TIMEZONE_OFFSET_MINUTES } from './runtime-meta';
+import { ZIWEI_ZHONGZHOU_MUTAGENS } from './scope-layer';
 import {
     ZiweiAstroType,
     ZiweiCalendarType,
@@ -351,6 +352,10 @@ export function computeZiweiDerivedInput(payload: ZiweiInputPayload): ZiweiCompu
 function buildAstrolabe(computed: ZiweiComputedInput): IFunctionalAstrolabe {
     const brightnessSchoolId = resolveZiweiBrightnessSchoolId(computed.config.algorithm);
     const brightness = buildZiweiBrightnessConfig(brightnessSchoolId);
+    // iztro 的中州算法只改安星，四化仍是通行表，要另传中州派的三干四化
+    const mutagens: Record<string, string[]> = computed.config.algorithm === 'zhongzhou'
+        ? Object.fromEntries(Object.entries(ZIWEI_ZHONGZHOU_MUTAGENS).map(([stem, stars]) => [stem, [...stars]]))
+        : {};
 
     const baseOptions = {
         timeIndex: computed.timeIndex,
@@ -363,6 +368,7 @@ function buildAstrolabe(computed: ZiweiComputedInput): IFunctionalAstrolabe {
             horoscopeDivide: computed.config.horoscopeDivide,
             dayDivide: computed.config.dayDivide,
             brightness,
+            mutagens,
         },
         astroType: computed.config.astroType,
     } as const;

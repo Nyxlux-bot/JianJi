@@ -11,9 +11,10 @@ import {
     ZiweiYearDivide,
 } from '../types';
 
-const ALGORITHM_OPTIONS: Array<{ value: ZiweiAlgorithm; label: string }> = [
-    { value: 'default', label: '通行' },
-    { value: 'zhongzhou', label: '中州' },
+export const ZIWEI_ALGORITHM_OPTIONS: Array<{ value: ZiweiAlgorithm; label: string; hint: string }> = [
+    // 默认口径不变，新流派往后追加
+    { value: 'default', label: '通行', hint: '按《紫微斗数全书》系的通行口径安星、定庙陷、起四化。' },
+    { value: 'zhongzhou', label: '中州', hint: '按王亭之中州派：戊年太阳化科，庚、壬年天府化科，庙陷与部分杂曜也按中州派。' },
 ];
 
 const YEAR_DIVIDE_OPTIONS: Array<{ value: ZiweiYearDivide; label: string }> = [
@@ -84,9 +85,9 @@ export default function ZiweiConfigPanel({ value, onChange, mode = 'result' }: Z
             </Text>
 
             <View style={styles.section}>
-                <Text style={styles.sectionLabel}>安星算法</Text>
+                <Text style={styles.sectionLabel}>流派</Text>
                 <OptionGroup
-                    options={ALGORITHM_OPTIONS}
+                    options={ZIWEI_ALGORITHM_OPTIONS}
                     value={value.algorithm}
                     onChange={(next) => onChange({ ...value, algorithm: next })}
                 />
