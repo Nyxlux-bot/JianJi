@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: 1. 拉取完整代码历史
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: refs/tags/${{ inputs.tag }}
@@ -113,18 +113,18 @@ jobs:
           cat RELEASE_NOTES.md
 
       - name: 3. 配置 Node 环境
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
 
       - name: 4. 配置 Java 与 Gradle 缓存
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: 5. 安装项目依赖
         run: npm ci
@@ -191,7 +191,7 @@ jobs:
           ls -l "$APK"
 
       - name: 10. 发布到 GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}
           name: 见机 ${{ inputs.tag }}

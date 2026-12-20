@@ -14,7 +14,7 @@
 - 八字命理（`bazi`）
 - 八字合盘（`baziCompatibility`）
 - 紫微斗数（`ziwei`）
-- 书阁（速查表与 41 部离线古籍阅读）
+- 书阁（速查表、43 部离线古籍阅读与离线术语精解）
 
 统一能力覆盖：
 
@@ -55,8 +55,9 @@
 - 开发版变体：`app.config.js` 在 `APP_VARIANT=development` 时自动切换为 `见机开发版`、`jianji-dev` 与 `com.jianji.app.dev`，便于开发构建与正式版同机并存
 - `metro.config.js`：
   - 注册 `wasm` 资源扩展，供 Web 端 SQLite 兼容使用
-  - 注册 `.book` 资源扩展，书阁古籍正文按资源打包并在打开时按需读取
+  - 注册 `.book` 资源扩展，书阁古籍与术语词典正文按资源打包并在打开时按需读取
   - 注册 `.md` 源码扩展并通过 `scripts/markdown-transformer.cjs` 编译 AI 技能文档
+  - 开发期启用 `inlineRequires`，延迟初始化未打开页面的模块
   - 挂载本地开发期 Web AI 代理中间件 `/__jianji_ai_proxy`（仅放行 `/responses`、`/messages`、`/interactions`、`/models`）
 - `eas.json` 包含 `development / preview / production` 三套 profile；Android 正式版与 beta 包由 GitHub Actions 直编签名发布
 - `app/_layout.tsx` 在根布局最先加载 `src/polyfills/intl.ts`
@@ -93,13 +94,13 @@
 | 路由 | 页面 | 说明 |
 | --- | --- | --- |
 | `/` | `app/(tabs)/index.tsx` | 首页，提供六爻、梅花易数、奇门遁甲、八字命理（含合盘）、紫微斗数五大术数卡片 |
-| `/learn` | `app/(tabs)/learn.tsx` | 书阁首页：5 项速查入口 + 山医命相卜五卷 41 部古籍书目与搜索 |
+| `/learn` | `app/(tabs)/learn.tsx` | 书阁首页：5 项速查入口 + 山医命相卜五卷 43 部古籍书目（宋刻双列扉页、案头续读笺）与搜索 |
 | `/history` | `app/(tabs)/history.tsx` | 六引擎统一历史记录、收藏筛选、关键词搜索与分舱过滤 |
 | `/settings` | `app/(tabs)/settings.tsx` | 主题切换、多接口 AI 中枢、备份/恢复、检查更新与故障日志导出 |
 | `/learn/hexagrams` | `app/learn/hexagrams.tsx` | 六十四卦速查列表 |
 | `/learn/hexagram/[id]` | `app/learn/hexagram/[id].tsx` | 单卦详情页（卦象、卦辞、爻辞） |
 | `/learn/ref/[key]` | `app/learn/ref/[key].tsx` | 速查页：`trigram`（八卦类象）、`nayin`（纳音）、`shensha`（神煞）、`tiyong`（体用诀） |
-| `/learn/reader` | `app/learn/reader.tsx` | 古籍正文阅读器（宋体排版、三档字号、目录抽屉、章节切换与阅读进度记录） |
+| `/learn/reader` | `app/learn/reader.tsx` | 古籍正文阅读器（宋体排版、古典表格、白话导读块、环形图示、三档字号、目录抽屉、章节切换、查典高亮与阅读进度记录） |
 
 ### 3.3 六爻链路
 
@@ -416,7 +417,8 @@ flowchart LR
 
 - `src/services/location.ts`：保存用户已选出生地，兼容旧版城市结构归一化到 `RegionSelection`
 - `src/core/city-data.ts` + `src/data/china-regions.json`：内置全国 34 省、392 市、3209 区县三级行政区与离线 WGS-84 经纬度（4 位小数，数据源自 `AreaCity-JsSpider-StatsGov 2025.251231.260403`），支持同步查表（`getRegionCoordinates`、`resolveRegionSelection`）、模糊检索、显示标签去重与旧区划码兼容，无需任何第三方联网地理编码 Key
-- `src/data/classics/index.ts` 与 `src/services/reading-progress.ts`：管理书阁 41 部古籍书目（`index.json`）、按需读取 `.book` 正文（内存仅保留最近打开的一部）与阅读进度持久化
+- `src/data/classics/index.ts` 与 `src/services/reading-progress.ts`：管理书阁 43 部古籍书目（`index.json`）、按需读取 `.book` 正文（内存仅保留最近打开的一部）与阅读进度持久化
+- `src/core/glossary/`、`src/data/glossary/` 与 `src/components/TermDetailModal.tsx`：离线术语精解词典（633 条词条、827 条原典引文），由 `npm run build:glossary` 生成 `entries.book` / `index.json` / `shensha-summaries.json`，排盘页仅加载索引，点击词条时按字节偏移按需读取并缓存，支持直达书阁原典引文高亮段落
 
 ### 8.5 分享导出、更新检查与诊断日志
 
@@ -438,6 +440,8 @@ npm run ios
 npm run web
 npm run typecheck
 npm run check:motion
+npm run check:glossary
+npm run build:glossary
 node scripts/check-page-background.cjs
 npm run setup:hooks
 npm run guard:no-tests
@@ -445,8 +449,8 @@ npm run guard:no-tests
 
 ### 9.2 CI、Git Hooks 与 Android 发布
 
-- **CI 检查**（`.github/workflows/check.yml`）：在推送 `main` 与 Pull Request 时运行 `npm ci`、`npm run typecheck`、`npm run check:motion` 与 `git ls-files | sh scripts/guard-no-test-files.sh --stdin`。
-- **本地 Git Hooks**（`.githooks/`）：`pre-commit` 执行无测试文件守门与 `scripts/check-motion.cjs`；`pre-push` 复检仓库跟踪文件无测试文件。
+- **CI 检查**（`.github/workflows/check.yml`）：在推送 `main` 与 Pull Request 时运行 `npm ci`、`npm run typecheck`、`npm run check:motion`、`npm run check:glossary`、`node scripts/check-page-background.cjs` 与 `git ls-files | sh scripts/guard-no-test-files.sh --stdin`。
+- **本地 Git Hooks**（`.githooks/`）：`pre-commit` 执行无测试文件守门、`scripts/check-motion.cjs`、`scripts/check-glossary.cjs` 与 `scripts/check-page-background.cjs`；`pre-push` 复检仓库跟踪文件无测试文件。
 - **Android 打包发布**：通过 `npm run release:patch | minor | major | beta` 触发 `scripts/release-version.js` 更新版本并打 tag，推送后由 `.github/workflows/release.yml`（正式版）或 `release-beta.yml`（预发布）调用 `android-release.yml` 直接编译、校验签名指纹并发布到 GitHub Releases。
 
 ### 9.3 文档入口

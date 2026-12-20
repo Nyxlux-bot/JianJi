@@ -35,7 +35,7 @@ type View_ = 'gua' | 'judge';
 const TABS: ResultTab<View_>[] = [{ key: 'gua', label: '卦象' }, { key: 'judge', label: '断语' }];
 const SEAL: Record<MeihuaResult['method'], string> = { meihua_time: '时卦', meihua_number: '数卦' };
 const STATE_PCT: Record<string, `${number}%`> = { 旺: '100%', 相: '75%', 休: '50%', 囚: '30%', 死: '15%' };
-const PLUM_BRANCH = require('../../../assets/meihua/ui/plum-branch.png');
+const PLUM_BRANCH = require('../../../assets/meihua/ui/plum-branch.webp');
 const TIYONG_LABEL: Record<MeihuaRelation, string> = { 比和: '体用比和', 生体: '用生体', 克体: '用克体', 体生: '体生用', 体克: '体克用' };
 const OTHER_LABEL: Record<MeihuaRelation, string> = { 比和: '比和', 生体: '生体', 克体: '克体', 体生: '泄体', 体克: '受克' };
 

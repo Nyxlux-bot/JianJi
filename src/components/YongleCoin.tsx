@@ -12,8 +12,8 @@ export interface YongleCoinProps {
 
 export default function YongleCoin({ face, size = 100, style }: YongleCoinProps) {
     const source = face === 'front'
-        ? require('../../assets/coins/yongle_front.png')
-        : require('../../assets/coins/yongle_back.png');
+        ? require('../../assets/coins/yongle_front.webp')
+        : require('../../assets/coins/yongle_back.webp');
 
     return (
         <Image

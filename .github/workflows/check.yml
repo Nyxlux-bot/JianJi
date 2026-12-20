@@ -15,9 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -30,6 +30,12 @@ jobs:
 
       - name: 动效规范检查
         run: npm run check:motion
+
+      - name: 术语词典校验
+        run: npm run check:glossary
+
+      - name: 页面背景规范检查
+        run: node scripts/check-page-background.cjs
 
       - name: 不许提交测试文件
         run: git ls-files | sh scripts/guard-no-test-files.sh --stdin
