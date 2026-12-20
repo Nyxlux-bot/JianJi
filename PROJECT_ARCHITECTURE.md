@@ -29,7 +29,7 @@
 
 ### 2.1 主要栈
 
-- Expo SDK 58（应用版本 `1.8.3`）
+- Expo SDK 58（应用版本 `1.8.4`）
 - React Native 0.88.1
 - React 19.3.0
 - TypeScript 7.0.2
